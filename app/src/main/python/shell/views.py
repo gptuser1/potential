@@ -1119,6 +1119,7 @@ let MSUB = null;                    // 设置子页；null 是根目录
 const MSUB_TITLE = {
   exts: '管理扩展', kernel: '内核参数', store: '存储',
   backup: '备份与恢复', about: '关于', pers: '个性化', topo: '通信拓扑',
+  mounts: '挂载卷',
 };
 
 function openManage(){
@@ -1200,6 +1201,7 @@ function renderManage(){
   if(MSUB === 'backup') return renderMgBackup();
   if(MSUB === 'pers') return renderMgPers(conf);
   if(MSUB === 'topo') return mgTopoLoad();
+  if(MSUB === 'mounts') return renderMgMounts();
   if(MSUB === 'about') return renderMgAbout(conf);
   renderMgRoot(conf);
 }
@@ -1229,6 +1231,8 @@ function renderMgRoot(conf){
     setGroup('数据', [
       setRow('▤', '存储', '代码、数据、日志与缓存占用',
         total ? fmt(total) : '', "mgGo('store')"),
+      setRow('◫', '挂载卷', '把授权的文件夹映射成扩展可见的卷',
+        (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '', "mgGo('mounts')"),
       setRow('⤓', '备份与恢复', '全量备份、整份恢复、换机迁移', '', "mgGo('backup')"),
     ]),
     setGroup('关于', [
@@ -1517,6 +1521,84 @@ function refreshStorage(){
   if($('#manage').classList.contains('on') && MSUB === 'store') return mgStoreLoad();
 }
 
+// ---------------------------------------------------------------- 二级页：挂载卷
+
+/** 把卷名变成可嵌进 onclick="" 的 JS 单引号字面量。卷名不含反斜杠与斜杠。 */
+function jsq(s){ return "'" + String(s).split("'").join("\\\\'")
+  .replace(/"/g,'&quot;').replace(/</g,'&lt;') + "'" }
+
+function renderMgMounts(){
+  const list = DATA.mounts || [];
+  const rows = list.map(v => `
+    <div class="srow">
+      <div class="shd">
+        <b>${esc(v.name)}</b>
+        <span>${v.read_only ? '只读' : '可写'}</span>
+      </div>
+      <div class="smeta">ctx.mount.get('${esc(v.name)}')</div>
+      <div class="sacts">
+        <button onclick="mountMode(${jsq(v.name)}, '${v.read_only ? 'rw' : 'ro'}', this)">
+          ${v.read_only ? '改为可写' : '改为只读'}</button>
+        <button onclick="mountRemove(${jsq(v.name)}, this)">移除</button>
+      </div>
+    </div>`).join('');
+  $('#manageBody').innerHTML = `
+    <div class="sh"><span>挂载卷</span><em>${list.length} 个</em></div>
+    <div class="srow">
+      <div class="shd"><b>把文件夹挂进来</b><span>系统授权</span></div>
+      <div class="smeta">选一个文件夹，扩展通过卷名访问，看不到真实路径。</div>
+      <div class="sacts"><button onclick="doPickMount(this)">＋ 添加文件夹</button></div>
+      <div class="snote">默认只读；需要写入时改模式。文件夹授权由系统保存，
+        可在系统设置里随时收回。</div>
+    </div>
+    ${rows || '<div class="snote">还没有挂载卷。</div>'}
+    <div class="snote" style="margin-top:14px">扩展要在 manifest 的 permissions 里声明
+      <b>storage</b>，才能用 ctx.mount。卷内容只通过「卷名/相对路径」访问，
+      绝对路径与 .. 一律拦下。</div>`;
+}
+
+function doPickMount(btn){
+  if(window.Shell && window.Shell.pickMount){
+    btn && (btn.disabled = true);
+    window.Shell.pickMount();
+    toast('正在打开文件夹选择…');
+  }else{
+    toast('当前环境不支持目录授权');
+  }
+}
+
+window.__mountResult = async function(d){
+  if(!d) return;
+  if(d.ok){
+    toast('已挂载：' + (d.name || '文件夹'));
+  }else{
+    toast('挂载失败：' + (d.error || '未知原因'), 3600);
+  }
+  // 重取 payload 让卷列表立刻刷新
+  await manageLoad();
+  renderMgMounts();
+};
+
+async function mountMode(name, mode, btn){
+  btn && (btn.disabled = true);
+  try{
+    await api('/api/mounts/mode', {method:'POST',
+      body: JSON.stringify({name, mode})});
+    await manageLoad();
+    renderMgMounts();
+  }catch(e){ toast('操作失败：' + e.message, 3000); if(btn) btn.disabled = false; }
+}
+
+async function mountRemove(name, btn){
+  btn && (btn.disabled = true);
+  try{
+    await api('/api/mounts/remove', {method:'POST',
+      body: JSON.stringify({name})});
+    await manageLoad();
+    renderMgMounts();
+  }catch(e){ toast('操作失败：' + e.message, 3000); if(btn) btn.disabled = false; }
+}
+
 // ---------------------------------------------------------------- 二级页：备份
 
 function renderMgBackup(){
@@ -1715,6 +1797,7 @@ const WZ_PERMS = [
   ['store', '共享 KV', 'ctx.store 跨扩展读写'],
   ['bus', '事件总线', 'ctx.bus 发布 / 订阅事件'],
   ['service', '服务调用', 'ctx.service 提供同步调用'],
+  ['storage', '挂载卷', 'ctx.mount 访问用户授权的文件夹'],
 ];
 
 let WZ = null;

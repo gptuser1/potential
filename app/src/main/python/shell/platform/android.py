@@ -55,3 +55,9 @@ class AndroidPlatform(Platform):
             }
         except Exception:
             return {}
+
+    def mount_io(self):
+        """真机：每个卷操作经 Kotlin MountBridge 落到 SAF 授权树。"""
+        from ..mountio import SafBridgeIO
+
+        return SafBridgeIO()

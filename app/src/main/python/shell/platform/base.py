@@ -29,5 +29,13 @@ class Platform:
         """设备信息。给扩展做适配用，不含任何隐私数据。"""
         return {}
 
+    def mount_io(self):
+        """挂载卷的后端策略。真机走 SAF Bridge，其余环境用本地目录。
+
+        基类返回 None：核心可以用任何平台起，只是挂载卷会退化成 MountGone
+        替身，而不是让缺少后端变成启动错误。
+        """
+        return None
+
     def __repr__(self):
         return f"<Platform {self.name}>"

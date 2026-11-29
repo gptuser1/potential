@@ -21,6 +21,7 @@ ctx.fs 是 data_dir/files（用户数据，要留着），ctx.cache 是 data_dir
 from pathlib import Path
 
 from . import bus as bus_mod
+from . import mount as mount_mod
 from . import platform as plat
 from . import ports, sched
 from . import service as service_mod
@@ -109,6 +110,29 @@ class TaskAPI:
         return self._s.list(self._ext.id)
 
 
+class MountAPI:
+    """命名挂载卷。get(name) 返回一个和 FS 同构的卷对象。
+
+    配置和 treeUri 都在内核手里，这里只暴露卷名；扩展拿到的 Volume 与
+    ctx.fs 接口一致，但读的是用户授权的文件夹。
+    """
+
+    def __init__(self):
+        self._m = mount_mod.get()
+
+    def names(self) -> list:
+        return self._m.names()
+
+    def has(self, name) -> bool:
+        return self._m.has(name)
+
+    def get(self, name):
+        return self._m.get(name)
+
+    def list(self) -> list:
+        return self._m.list()
+
+
 class PortAPI:
     """31001–31999 区间内申请端口。停止时自动归还。"""
 
@@ -158,6 +182,7 @@ class Ctx:
         self.notify = self._gate(perms, "notify", lambda: Notify(ext.id))
         self.task = self._gate(perms, "task", lambda: TaskAPI(ext))
         self.port = self._gate(perms, "port", lambda: PortAPI(ext))
+        self.mount = self._gate(perms, "storage", lambda: MountAPI())
 
         # 通信三层。store 有状态，bus 无状态，service 同步调用。
         self.store = self._gate(

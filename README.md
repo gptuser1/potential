@@ -21,7 +21,8 @@
 扩展总开关/创建向导/编辑器/全量备份恢复、
 可调看门狗与 stopped 状态、进程级重启、WebView 缓存清理、原生启动图与冷启动日志、
 内核参数设置（看门狗、HTTP 读取超时、卡片刷新间隔）、
-远端扩展仓库（清单、线路选择与回退、按需下载、配置与缓存）。
+远端扩展仓库（清单、线路选择与回退、按需下载、配置与缓存）、
+命名挂载卷（系统 SAF 授权文件夹 → 扩展可见的卷名，Adapter 接口与 ctx.fs 同构）。
 
 WebView 容器已补齐文件选择、下载、`window.open` / `target="_blank"`、HTML5 视频全屏、
 `mailto:` / `tel:` 等外部协议、渲染进程崩溃恢复与 HTTP 5xx 错误页。
@@ -127,7 +128,7 @@ docs/
   THEMES.md                            桌面主题包规范：外挂样式、覆盖契约、示例
   TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
-tests/                                 沙箱端到端测试（519 项）与扩展夹具
+tests/                                 沙箱端到端测试（554 项）与扩展夹具
 tools/dev_server.py                    电脑上直接跑内核
 .github/workflows/release.yml          CI：测试 → 构建 → 发 Release
 ci/debug.keystore                      固定的 debug 签名（公开，保证覆盖安装）

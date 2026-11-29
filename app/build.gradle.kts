@@ -94,4 +94,6 @@ chaquopy {
 dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.core:core-ktx:1.12.0")
+    // 命名挂载卷：DocumentFile 遍历 SAF 授权树
+    implementation("androidx.documentfile:documentfile:1.0.1")
 }

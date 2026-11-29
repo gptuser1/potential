@@ -100,6 +100,16 @@ class MainActivity : AppCompatActivity() {
             if (uri != null) restoreZip(uri)
         }
 
+    /**
+     * SAF 目录授权：选一个文件夹，拿到长期可读写的 treeUri。
+     * takePersistableUriPermission 是关键——不调它，重启后授权就失效，
+     * 挂载卷会退化成 MountGone 替身。
+     */
+    private val pickMount =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) grantMount(uri)
+        }
+
     /** WebView 里 <input type="file"> 的回调，选择结束或取消都要回传一次。 */
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
 
@@ -873,6 +883,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun pickMount() {
+            if (!deskPage) return
+            runOnUiThread {
+                try {
+                    this@MainActivity.pickMount.launch(null)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "launch mount picker failed", t)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun version(): String = PyRuntime.statusLine()
 
         /** T7.2：整进程重启，等价于「销毁解释器 → 重建 → 重载扩展」。 */
@@ -1044,6 +1066,33 @@ class MainActivity : AppCompatActivity() {
         }
     } catch (t: Throwable) {
         null
+    }
+
+    // ---------------------------------------------------------------- 挂载卷授权
+
+    private fun grantMount(uri: Uri) {
+        thread(name = "grant-mount") {
+            val json = try {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                contentResolver.takePersistableUriPermission(uri, flags)
+
+                val py = Python.getInstance()
+                val suggested = MountBridge.suggestName(uri.toString())
+                py.getModule("shell.mount").callAttr("get")
+                    .callAttr("add", suggested, uri.toString(), "rw")
+                    .toString()
+            } catch (t: Throwable) {
+                Log.e(TAG, "grant mount failed", t)
+                """{"ok":false,"error":${quote(t.message ?: t.javaClass.simpleName)}}"""
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                desk.evaluateJavascript(
+                    "window.__mountResult && window.__mountResult($json)", null
+                )
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 恢复备份

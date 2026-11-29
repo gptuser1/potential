@@ -1,0 +1,223 @@
+"""挂载卷的 IO 策略（Strategy）。
+
+Volume 只认「treeUri + 相对路径」，不关心背后是 SAF 还是本地目录。
+这个模块提供两端实现：
+
+  SafBridgeIO —— 真机。经 Kotlin MountBridge 调 ContentResolver/DocumentFile，
+                  把 content:// 树的读写翻译成系统授权调用。
+  LocalDirIO  —— 沙箱/桌面。treeUri 就是本地目录路径，便于在没有 APK 的机器上
+                  完整测掉「扩展看到命名卷」这条链路。
+
+为什么单独抽出这层：Adapter（Volume）负责接口同构，Strategy 负责后端可换。
+两者混在一起，沙箱测试就得模拟 JNI，违背 platform 缝的初衷。
+"""
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+MAX_READ = 64 * 1024 * 1024
+
+
+class MountIOError(Exception):
+    """后端读写失败。message 直接给人看。"""
+
+
+class SafBridgeIO:
+    """真机策略：每个调用都过 Kotlin 的 MountBridge 静态方法。
+
+    用 JSON 字符串做边界：Python 与 Java 之间只传字符串/字节，
+    不试着在 Chaquopy 里捏 DocumentFile 对象。Kotlin 侧负责把结果序列化。
+    """
+
+    def __init__(self, bridge=None):
+        self._bridge = bridge
+
+    def _b(self):
+        if self._bridge is None:
+            from java import jclass
+
+            self._bridge = jclass("com.potential.shell.MountBridge")
+        return self._bridge
+
+    @staticmethod
+    def _call(fn, *a):
+        """Java 异常统一转成 MountIOError，不让 JNI 细节漏进扩展。
+
+        只捕 Exception：watchdog 的 CallTimeout 是 BaseException，必须穿透。
+        """
+        try:
+            return fn(*a)
+        except MountIOError:
+            raise
+        except Exception as e:
+            raise MountIOError(f"SAF 操作失败：{type(e).__name__}: {e}") from None
+
+    def list(self, uri, rel) -> list:
+        raw = str(self._call(self._b().listJson, uri, rel))
+        return _loads_list(raw)
+
+    def read_text(self, uri, rel, encoding="utf-8") -> str:
+        return str(self._call(self._b().readText, uri, rel, encoding))
+
+    def read_bytes(self, uri, rel) -> bytes:
+        return bytes(self._call(self._b().readBytes, uri, rel))
+
+    def write_text(self, uri, rel, text, encoding="utf-8") -> str:
+        return str(self._call(self._b().writeText, uri, rel, text, encoding))
+
+    def write_bytes(self, uri, rel, data) -> str:
+        return str(self._call(self._b().writeBytes, uri, rel, data))
+
+    def append_text(self, uri, rel, text, encoding="utf-8") -> str:
+        return str(self._call(self._b().appendText, uri, rel, text, encoding))
+
+    def exists(self, uri, rel) -> bool:
+        return bool(self._call(self._b().exists, uri, rel))
+
+    def is_file(self, uri, rel) -> bool:
+        return bool(self._call(self._b().isFile, uri, rel))
+
+    def is_dir(self, uri, rel) -> bool:
+        return bool(self._call(self._b().isDir, uri, rel))
+
+    def size(self, uri, rel) -> int:
+        return int(self._call(self._b().size, uri, rel))
+
+    def mkdir(self, uri, rel) -> str:
+        return str(self._call(self._b().mkdir, uri, rel))
+
+    def remove(self, uri, rel) -> bool:
+        return bool(self._call(self._b().remove, uri, rel))
+
+
+class LocalDirIO:
+    """沙箱/桌面策略：treeUri 直接当作本地目录。
+
+    SAF 对路径段的约束（不含 / .. 等）已经在 Volume._resolve 里做过了，
+    这里再兜一层，防止策略被单独调用时越界。
+    """
+
+    def __init__(self, root_base=None):
+        self.root_base = Path(root_base).resolve() if root_base else None
+
+    def _root(self, uri) -> Path:
+        p = Path(str(uri)).expanduser().resolve()
+        if self.root_base is not None:
+            try:
+                p.relative_to(self.root_base)
+            except ValueError:
+                raise MountIOError(f"挂载根越界：{uri}") from None
+        return p
+
+    def _target(self, uri, rel) -> Path:
+        root = self._root(uri)
+        s = str(rel or "").strip().lstrip("/")
+        parts = [x for x in s.split("/") if x]
+        if any(x in (".", "..") or "\\" in x for x in parts):
+            raise MountIOError(f"非法路径：{rel!r}")
+        return root.joinpath(*parts)
+
+    def list(self, uri, rel) -> list:
+        p = self._target(uri, rel)
+        if not p.is_dir():
+            return []
+        out = []
+        try:
+            for child in p.iterdir():
+                try:
+                    st = child.stat()
+                    out.append(
+                        {
+                            "name": child.name,
+                            "dir": child.is_dir(),
+                            "size": st.st_size if child.is_file() else 0,
+                            "mtime": int(st.st_mtime),
+                        }
+                    )
+                except OSError:
+                    continue
+        except OSError:
+            return []
+        out.sort(key=lambda x: (not x["dir"], x["name"].lower()))
+        return out
+
+    def read_text(self, uri, rel, encoding="utf-8") -> str:
+        return self._target(uri, rel).read_text(encoding=encoding)
+
+    def read_bytes(self, uri, rel) -> bytes:
+        return self._target(uri, rel).read_bytes()
+
+    def write_text(self, uri, rel, text, encoding="utf-8") -> str:
+        p = self._target(uri, rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding=encoding)
+        return str(p)
+
+    def write_bytes(self, uri, rel, data) -> str:
+        p = self._target(uri, rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        return str(p)
+
+    def append_text(self, uri, rel, text, encoding="utf-8") -> str:
+        p = self._target(uri, rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding=encoding) as f:
+            f.write(text)
+        return str(p)
+
+    def exists(self, uri, rel) -> bool:
+        try:
+            return self._target(uri, rel).exists()
+        except (MountIOError, OSError):
+            return False
+
+    def is_file(self, uri, rel) -> bool:
+        try:
+            return self._target(uri, rel).is_file()
+        except (MountIOError, OSError):
+            return False
+
+    def is_dir(self, uri, rel) -> bool:
+        try:
+            return self._target(uri, rel).is_dir()
+        except (MountIOError, OSError):
+            return False
+
+    def size(self, uri, rel) -> int:
+        p = self._target(uri, rel)
+        return p.stat().st_size if p.is_file() else 0
+
+    def mkdir(self, uri, rel) -> str:
+        p = self._target(uri, rel)
+        p.mkdir(parents=True, exist_ok=True)
+        return str(p)
+
+    def remove(self, uri, rel) -> bool:
+        p = self._target(uri, rel)
+        root = self._root(uri)
+        if p == root:
+            raise MountIOError("不能删除挂载根")
+        if p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            try:
+                p.unlink()
+            except FileNotFoundError:
+                return False
+        return True
+
+
+def _loads_list(raw) -> list:
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        raise MountIOError(f"后端返回了非法 JSON：{str(raw)[:120]}") from None
+    if isinstance(data, dict) and data.get("ok") is False:
+        raise MountIOError(str(data.get("error") or "后端操作失败"))
+    if not isinstance(data, list):
+        raise MountIOError("后端返回的不是数组")
+    return data

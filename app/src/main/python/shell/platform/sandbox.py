@@ -43,3 +43,9 @@ class SandboxPlatform(Platform):
             "sdk": 0,
             "platform": _p.platform(),
         }
+
+    def mount_io(self):
+        """沙箱：treeUri 当作本地目录，解锁在纯 CPython 里测完整条链路。"""
+        from ..mountio import LocalDirIO
+
+        return LocalDirIO(self.root)

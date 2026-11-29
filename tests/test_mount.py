@@ -1,0 +1,144 @@
+"""命名挂载卷：Adapter（Volume）、路径防线、FSLike 同构、策略、门控的沙箱测试。
+
+跑法：
+    python3 test_mount.py
+    SRC=/解包目录 python3 test_mount.py
+"""
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
+sys.path.insert(0, str(SRC))
+
+from shell import ctx, loader, mount, mountio  # noqa: E402
+from shell.mount import Missing, MountGone, Volume  # noqa: E402
+
+FAILS = []
+PASSES = []
+
+
+def check(name, cond, extra=""):
+    if cond:
+        PASSES.append(name)
+        print(f"  ok   {name}")
+    else:
+        FAILS.append(f"{name} {extra}")
+        print(f"  FAIL {name} {extra}")
+
+
+def eq(name, a, b):
+    check(name, a == b, f"({a!r} != {b!r})")
+
+
+root = Path(tempfile.mkdtemp(prefix="mount-"))
+tree = root / "photos"
+(tree / "2024" / "summer").mkdir(parents=True)
+(tree / "2024" / "summer" / "a.jpg").write_bytes(b"IMG-A")
+(tree / "note.txt").write_text("hello")
+
+io = mountio.LocalDirIO(root)
+mgr = mount.MountManager(root, io=io)
+
+print("\n[1] 路径防线（和 fs.py 同一套）")
+v = Volume("photos", str(tree), io, mode="rw")
+for bad in ("/etc/passwd", "../secret", "a/../../b", "a\\b", "a/./b", ""):
+    if bad in ("",):
+        continue  # 空路径代表卷根，合法
+    try:
+        v.read_text(bad)
+        check(f"拒绝 {bad!r}", False, "没抛异常")
+    except PermissionError:
+        check(f"拒绝 {bad!r}", True)
+
+eq("卷根 list 合法", [x["name"] for x in v.list("")], ["2024", "note.txt"])
+
+print("\n[2] Adapter 与 FS 同构（FSLike）")
+from shell.fs import FS  # noqa: E402
+
+fs = FS(str(tree))
+eq("read_text 一致", v.read_text("note.txt"), fs.read_text("note.txt"))
+eq("exists 一致", v.exists("2024/summer/a.jpg"), fs.exists("2024/summer/a.jpg"))
+eq("is_dir 一致", v.is_dir("2024"), fs.is_dir("2024"))
+eq("size 一致", v.size("2024/summer/a.jpg"), fs.size("2024/summer/a.jpg"))
+check("Volume 满足 FSLike", isinstance(v, mount.FSLike))
+check("FS 也满足 FSLike", isinstance(fs, mount.FSLike))
+
+print("\n[3] 读写 / 结构 / 只读")
+v.write_text("2024/new.txt", "fresh")
+eq("写入后可读", v.read_text("2024/new.txt"), "fresh")
+v.append_text("2024/new.txt", "!")
+eq("追加可读", v.read_text("2024/new.txt"), "fresh!")
+v.write_json("2024/data.json", {"a": [1, 2]})
+eq("write_json/read_json 往返", v.read_json("2024/data.json"), {"a": [1, 2]})
+eq("list 排序（目录优先，再按名）", [x["name"] for x in v.list("2024")],
+   ["summer", "data.json", "new.txt"])
+walks = [x["name"] for x in v.walk("")]
+check("walk 递归覆盖", "a.jpg" in walks and "note.txt" in walks, str(walks))
+
+ro = Volume("photos-ro", str(tree), io, mode="ro")
+try:
+    ro.write_text("x.txt", "no")
+    check("只读卷拒绝写", False)
+except PermissionError:
+    check("只读卷拒绝写", True)
+
+print("\n[4] MountManager 注册 / 持久化 / 替身")
+res = mgr.add("照片", str(tree), "rw")
+eq("add 返回名字", res["name"], "照片")
+eq("names", mgr.names(), ["照片"])
+eq("list 不泄露 treeUri", mgr.list()[0].keys() >= {"name", "mode", "read_only"}, True)
+check("list 不含 uri 字段", "uri" not in mgr.list()[0])
+
+vol = mgr.get("照片")
+check("get 返回 Volume", isinstance(vol, Volume))
+eq("持久化后重载能拿到卷",
+   mount.MountManager(root, io=io).names(), ["照片"])
+missing = mgr.get("不存在")
+check("缺失卷是替身", isinstance(missing, Missing))
+gone = Volume("x", "/no/such", io)  # 构造正常，读失败由后端抛
+mgr.set_mode("照片", "ro")
+eq("改只读", mgr.get("照片").read_only, True)
+eq("remove", mgr.remove("照片")["removed"], True)
+eq("remove 后为空", mgr.names(), [])
+
+print("\n[5] 门控：ctx.mount 需要 storage")
+log = loader.ExtLog(root / "logs", "mount-test")
+ext = loader.Extension("mount-test", root / "ext", log, data_dir=root / "data")
+permitted = ctx.Ctx(ext, "test")
+permitted.permissions = ("storage",)
+permitted.mount = permitted._gate({"storage"}, "storage", lambda: ctx.MountAPI())
+check("声明 storage 拿到对象",
+      not isinstance(permitted.mount, ctx.Denied))
+denied = ctx.Ctx(ext, "test")._gate(set(), "storage", lambda: ctx.MountAPI())
+check("未声明是 Denied", isinstance(denied, ctx.Denied))
+try:
+    denied.names()
+    check("Denied 调用点抛错", False)
+except PermissionError:
+    check("Denied 调用点抛错", True)
+
+print("\n[6] 挂载失败替身在调用点报错")
+mg = MountGone("照片")
+try:
+    mg.read_text("x")
+    check("MountGone 调用点抛错", False)
+except PermissionError:
+    check("MountGone 调用点抛错", True)
+
+print("\n[7] manager 单例")
+s = mount.init(root, io=io)
+check("init 返回 manager", isinstance(s, mount.MountManager))
+check("get 返回同一实例", mount.get() is s)
+
+print("\n======== 结果 ========")
+print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")
+if FAILS:
+    print("失败：")
+    for f in FAILS:
+        print("  -", f)
+    sys.exit(1)
+print("全部通过")

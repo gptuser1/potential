@@ -264,6 +264,36 @@ def _api(method, parts, qs, body, headers) -> Response:
         except importer.ImportError_ as e:
             return json_response({"ok": False, "error": str(e)}, 400)
 
+    # /api/mounts   命名挂载卷（用户授权的文件夹）
+    if parts[:1] == ["mounts"]:
+        from . import mount
+
+        mgr = mount.get()
+        if len(parts) == 1 and method == "GET":
+            return json_response({"ok": True, "mounts": mgr.list()})
+        if parts == ["mounts", "add"] and method == "POST":
+            body_json = _body_json(body) or {}
+            try:
+                res = mgr.add(
+                    body_json.get("name"), body_json.get("uri"),
+                    body_json.get("mode", "rw"),
+                )
+            except (ValueError, TypeError) as e:
+                return error(400, str(e))
+            return json_response(res)
+        if parts == ["mounts", "remove"] and method == "POST":
+            body_json = _body_json(body) or {}
+            return json_response(mgr.remove(body_json.get("name")))
+        if parts == ["mounts", "mode"] and method == "POST":
+            body_json = _body_json(body) or {}
+            try:
+                return json_response(
+                    mgr.set_mode(body_json.get("name"), body_json.get("mode"))
+                )
+            except (ValueError, KeyError) as e:
+                return error(400, f"没有这个卷或模式非法：{e}")
+        return error(404, "只支持 GET /api/mounts 与 add / remove / mode")
+
     # /api/topology
     if parts == ["topology"] and method == "GET":
         return json_response(_topology())
@@ -482,7 +512,7 @@ def _body_json(body):
 
 def _ext_payload(k) -> dict:
     """扩展列表 + 桌面布局。两者永远一起变，分两个请求只会让前端错位。"""
-    from . import desktop, settings
+    from . import desktop, mount, settings
 
     exts = k.list_exts()
     conf = settings.get() if settings.ready() else {
@@ -516,6 +546,8 @@ def _ext_payload(k) -> dict:
         # 主题清单随每次 payload 返回：load() 重取后选择器不会丢。
         # CSS 本体只在首屏注入，这里只带 id/name。
         "themes": [{"id": t["id"], "name": t["name"]} for t in themes],
+        # 挂载卷摘要供设置页展示；treeUri 不返回给前端。
+        "mounts": mount.get().list(),
     }
 
 

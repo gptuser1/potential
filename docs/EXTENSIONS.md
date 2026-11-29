@@ -289,6 +289,7 @@ def teardown(ctx=None):
 | `ctx.store` | 跨扩展 KV（需 `store`），见 5.10 |
 | `ctx.bus` | 事件总线（需 `bus`），见 5.11 |
 | `ctx.service` / `ctx.use` | 跨扩展同步调用（需 `service`），见 5.12 |
+| `ctx.mount` | 命名挂载卷（需 `storage`），见 5.14 |
 
 没有声明权限时，对应对象是一个「替身」：第一次访问方法就抛 `PermissionError`，错误信息会告诉你该在 `manifest.json` 里加哪个权限。
 
@@ -621,6 +622,44 @@ ctx.log.exception("出错了")        # 附带当前 traceback
 
 `ctx.list_subscribers(topic)` 是 `ctx.bus.subscribers(topic)` 的短入口（仍需 `bus` 权限）。
 
+### 5.14 ctx.mount：命名挂载卷
+
+需要 `"permissions": ["storage"]`。
+
+用户在「设置 → 挂载卷」里通过系统授权选一个文件夹，起一个卷名。扩展只看到卷名和相对路径，
+拿不到真实路径，也拼不出授权范围之外的地址：
+
+```python
+ctx.mount.names()                    # ["照片", "文档"]
+ctx.mount.has("照片")
+vol = ctx.mount.get("照片")          # 拿到一个和 ctx.fs 同构的对象
+
+vol.read_text("2024/summer/a.txt")
+vol.list("2024")                     # [{name, dir, size, mtime}, ...]
+vol.write_text("2024/note.txt", "hi")   # 只读卷会抛 PermissionError
+vol.exists("a.jpg"); vol.is_dir("2024"); vol.size("a.jpg")
+vol.mkdir("备份"); vol.remove("旧.txt")
+vol.walk("")                         # 递归遍历，目录/文件同一接口
+```
+
+`get()` 返回的对象满足和 `ctx.fs` 一样的读写接口（`read_text` / `write_json` / `list` / `mkdir` …
+见 5.3），所以同一段文件处理代码可以在私有区和挂载卷之间互换。
+
+约定：
+
+- 路径只接受相对形式；绝对路径、`..`、控制字符一律 `PermissionError`。
+- 卷默认是只读；在设置页可切为可写。
+- 卷不存在、授权被系统收回时，`get()` 返回一个替身对象，在**调用点**抛 `PermissionError`
+  并提示去重新授权——不会静默返回空内容。
+- 挂载配置存在 `mounts.json`，随「备份与恢复」一起迁移。
+- treeUri 的持久化权限由系统保存，用户可在系统设置里随时收回。
+
+在 manifest 里加权限：
+
+```json
+"permissions": ["storage"]
+```
+
 ---
 
 ## 6. 网页端
@@ -698,6 +737,7 @@ async function api(path, opt = {}) {
 | `store` | `ctx.store` | 同上 |
 | `bus` | `ctx.bus` | 同上 |
 | `service` | `ctx.service` / `ctx.use` | 同上 |
+| `storage` | `ctx.mount`（用户授权的挂载卷） | 同上 |
 
 不需要声明的：`ctx.kv`、`ctx.fs`、`ctx.cache`、`ctx.db`、`ctx.route`、`ctx.device`、`ctx.log`。
 

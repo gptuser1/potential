@@ -78,7 +78,7 @@ def create(kernel) -> dict:
             )
             _add_tree(zf, Path(kernel.plugins_dir), "plugins", top=True)
             _add_tree(zf, Path(kernel.extdata), "extdata")
-            for name in ("desktop.json", "state.json", "settings.json"):
+            for name in ("desktop.json", "state.json", "settings.json", "mounts.json"):
                 f = Path(kernel.data_dir) / name
                 if f.is_file():
                     zf.write(f, name)
@@ -216,6 +216,14 @@ def restore_from_bytes(kernel, filename: str, data: bytes) -> dict:
         settings.init(kernel.data_dir, kernel.log)
         watchdog.get().set_timeout(settings.get()["watchdogTimeout"])
         desktop.init(kernel.data_dir, kernel.log)
+        # 挂载配置随备份恢复；后端沿用当前 platform（真机 SAF / 沙箱）。
+        from . import mount as mount_mod
+        from . import platform as platform_mod
+        mount_mod.init(
+            kernel.data_dir,
+            io=platform_mod.get().mount_io(),
+            log=kernel.log,
+        )
 
         kernel.scan()
         loaded = kernel.restore()

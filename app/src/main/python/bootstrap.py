@@ -7,6 +7,7 @@ from shell import (
     bus,
     desktop,
     loader,
+    mount,
     platform,
     ports,
     repo,
@@ -118,6 +119,8 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         # 能力层的三个全局对象。都在这里初始化，不用各处 lazy get——
         # lazy get 会让「谁先调用谁决定日志去哪」这种偶然性进到运行时。
         platform.init(data_dir or ".", log=klog, force_sandbox=False)
+        # 挂载卷的后端要等 platform 选完（真机 SAF / 沙箱本地目录）再注入。
+        mount.init(data_dir or ".", io=platform.get().mount_io(), log=klog)
         sched.init(klog)
         ports.init(klog)
         # 设置要先于看门狗：用户可配置的调用时限在 settings.json 里。
