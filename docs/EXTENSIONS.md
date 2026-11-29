@@ -1,6 +1,6 @@
 # Potential 扩展开发指南
 
-适用版本：**0.7.2**（内核 `KERNEL_VERSION = 0.7.2`）
+适用版本：**0.7.3**（内核 `KERNEL_VERSION = 0.7.3`）
 
 > 面向 AI coding agent 的精简版手顺在扩展仓库根目录：
 > [potential-extensions/AGENTS.md](https://github.com/gptuser1/potential-extensions/blob/main/AGENTS.md)。
@@ -1020,8 +1020,9 @@ GitHub 仓库的文件地址是：
 https://raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>
 ```
 
-App 依次尝试自定义镜像和内置镜像（ghfast.top、ghproxy.cn、gh-proxy.com、
-jsDelivr、gh-proxy.org、ghproxy.net），最后直连。自定义镜像可以是：
+若设置了自定义镜像会先尝试；内置源优先 jsDelivr（cdn / fastly / gcore），
+再依次 ghfast.top、ghproxy.cn、gh-proxy.com、gh-proxy.org、ghproxy.net，最后直连。
+自定义镜像可以是：
 
 - 前缀：`https://ghproxy.net/`，最终地址是「前缀 + 原始 URL」；
 - 模板：`https://example.com/?url={url}`，`{url}` 会被替换成原始 URL。

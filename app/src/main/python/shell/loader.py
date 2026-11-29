@@ -28,7 +28,7 @@ from .ctx import Ctx
 from .logs import ExtLog
 from .registry import Registry
 
-KERNEL_VERSION = "0.7.2"
+KERNEL_VERSION = "0.7.3"
 
 STATE_IDLE = "idle"
 STATE_LOADING = "loading"

@@ -11,7 +11,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **0.7.2**（versionCode 11），内核 `KERNEL_VERSION = 0.7.2` |
+| 版本 | **0.7.3**（versionCode 12），内核 `KERNEL_VERSION = 0.7.3` |
 | 进度 | **B1–B7 已完成**（B6 / B7 沙箱验证，真机待验）；下一步 B8 |
 | 运行环境 | Android 8.0+（minSdk 26），arm64-v8a |
 | 构建产物 | debug APK ≈ 15 MB |
@@ -96,8 +96,8 @@ https://github.com/gptuser1/potential-extensions
 ```
 
 仓库根 `index.json` 列出每个扩展的 `id / version / path / files`；App 只下载你选中的扩展
-在 `files` 里列出的文件。GitHub 源会依次尝试内置镜像（ghfast.top、ghproxy.cn、
-gh-proxy.com、jsDelivr 等），全部失败再直连；也可以自定义镜像前缀或含 `{url}` 的模板。
+在 `files` 里列出的文件。GitHub 源优先尝试 jsDelivr，再试 ghfast.top、ghproxy.cn、
+gh-proxy.com 等内置镜像，全部失败再直连；也可以自定义镜像前缀或含 `{url}` 的模板。
 仓库格式与镜像说明见 [docs/EXTENSIONS.md](docs/EXTENSIONS.md#12-发布到远端仓库)。
 
 ## 目录结构

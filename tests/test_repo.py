@@ -193,11 +193,15 @@ eq("仓库状态默认源", d["defaultRepo"], "https://github.com/gptuser1/poten
 check("内置镜像 >= 4", len(d["mirrors"]) >= 4, d["mirrors"])
 
 repo.set_config(url="https://github.com/gptuser1/potential-extensions")
-raw = "https://raw.githubusercontent.com/o/r/main/x.py"
+raw = "https://raw.githubusercontent.com/gptuser1/potential-extensions/main/x.py"
 cands = repo._candidates(raw)
-eq("GitHub 首个候选", cands[0], "https://ghfast.top/" + raw)
+eq(
+    "GitHub 首个候选",
+    cands[0],
+    "https://cdn.jsdelivr.net/gh/gptuser1/potential-extensions@main/x.py",
+)
 eq("GitHub 末个候选", cands[-1], raw)
-check("GitHub 候选含镜像与直连", len(cands) >= 6, len(cands))
+check("GitHub 候选含镜像与直连", len(cands) >= 8, len(cands))
 
 repo.set_config(mirror="https://my.proxy/{url}")
 eq("自定义模板镜像", repo._candidates(raw)[0], "https://my.proxy/" + raw)

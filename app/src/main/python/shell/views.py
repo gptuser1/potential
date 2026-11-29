@@ -1472,9 +1472,10 @@ function repoRender(){
     : '';
   const installed = {};
   (DATA.exts || []).forEach(e => { installed[e.id] = e; });
-  const mirrors = (st.mirrors || [])
-    .map(m => m.replace('https://', '').replace(/\\/$/, ''))
-    .join(' · ');
+  const mirrors = [
+    ...(st.jsdelivr || []).map(h => 'jsDelivr ' + h),
+    ...(st.mirrors || []).map(m => m.replace('https://', '').replace(/\\/$/, '')),
+  ].join(' · ');
 
   let html = `
     <div class="flabel">仓库地址</div>
@@ -1494,7 +1495,7 @@ function repoRender(){
     </div>
     <div class="snote">
       自定义镜像支持前缀（https://ghproxy.net/）或含 {url} 的模板。
-      留空时依次尝试：${esc(mirrors)}，最后直连。
+      留空时优先尝试：${esc(mirrors)}，最后直连。
     </div>
     <div class="sacts" style="margin:12px 0 10px">
       <button onclick="repoSave(this)">保存并刷新</button>

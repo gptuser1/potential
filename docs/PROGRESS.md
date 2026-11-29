@@ -1,6 +1,6 @@
 # 进度台账
 
-> 快照：2026-11-29 · 版本 **0.7.2**（versionCode 11）· 内核 `KERNEL_VERSION = 0.7.2`
+> 快照：2026-11-29 · 版本 **0.7.3**（versionCode 12）· 内核 `KERNEL_VERSION = 0.7.3`
 >
 > 这份文档记录「做到哪、验过什么、还欠什么」。需求以 `SPEC.md` 为准，任务拆分以
 > `TASKS.md` 为准；两者与本文冲突时，先改前两者，再回来更新这里。
@@ -154,9 +154,10 @@
 - **仓库约定**：默认 `https://github.com/gptuser1/potential-extensions`，根目录 `index.json`
   描述每个扩展的 `id / version / path / files`，扩展源码按目录存放。App 只下载选中扩展
   在 `files` 里列出的文件，不拉整仓。
-- **镜像回退**：GitHub 仓库依次尝试自定义镜像、ghfast.top、ghproxy.cn、gh-proxy.com、
-  gh-proxy.org、ghproxy.net，最后直连 `raw.githubusercontent.com`；自定义镜像支持前缀或
-  含 `{url}` 的模板；成功的镜像前缀会在本次进程内优先复用。
+- **镜像回退**：GitHub 仓库优先尝试 jsDelivr（cdn / fastly / gcore），再依次尝试
+  ghfast.top、ghproxy.cn、gh-proxy.com、gh-proxy.org、ghproxy.net，最后直连
+  `raw.githubusercontent.com`；自定义镜像支持前缀或含 `{url}` 的模板；成功的源会在
+  当前进程内优先复用。
 - **安装**：下载内容在内存里组装成 zip，复用 B6 的导入管线，自动获得清单校验、备份、
   数据保留与失败回滚。更新版本不会清掉扩展数据。
 - **配置与缓存**：仓库地址 / 分支 / 镜像写入 `files/repo.json`；最近一次成功清单写入
@@ -195,10 +196,12 @@
 - Chromium 实测远端仓库：本地静态仓库作为源，保存地址并刷新、列表显示扩展、两段确认获取，
   安装后桌面出现图标、远端页面可打开；服务端日志只请求了 index 与所选扩展的 4 个文件。
 - 默认仓库 `gptuser1/potential-extensions` 已发布 `index.json` 与 `remote-demo`（4 个文件，约 3.9 KB）。
-  沙箱直跑 `repo.refresh()` 命中的是 `ghfast.top` 镜像，`repo.install()` 安装后路由、页面与 SVG 图标均正常。
+  沙箱直跑 `repo.refresh()` 命中的是 `cdn.jsdelivr.net` 镜像，`repo.install()` 安装后路由、页面与 SVG 图标均正常。
 - 0.7.2 修复：刷新失败时不再把 `{ok:false}` 当成清单使用，面板显示具体错误
   （`host: 原因`），不会再出现 `Cannot read properties of undefined (reading 'url')`；
   候选源补 jsDelivr 三个 CDN 域名，并记住本次成功的源供后续文件复用。
+- 0.7.3：jsDelivr 调整到内置候选首位；`/api/repo` 额外返回 `jsdelivr` 列表，仓库面板
+  按实际顺序展示内置源。
 
 ---
 
@@ -206,8 +209,8 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | 0.7.2，versionCode 11 |
-| 内核版本 | `loader.KERNEL_VERSION = "0.7.2"` |
+| 版本 | 0.7.3，versionCode 12 |
+| 内核版本 | `loader.KERNEL_VERSION = "0.7.3"` |
 | debug APK | 约 15 MB（`app/build/outputs/apk/debug/app-debug.apk`） |
 | 内置扩展 | convert / counter / lab / pulse，均 1.0.0 |
 | Python 依赖 | requests 2.34.2、pillow 11.0.0（构建时解析，未锁版本） |
@@ -216,7 +219,7 @@
 | 下载 | <https://github.com/gptuser1/potential/releases/tag/ci-latest> |
 
 APK 与构建目录不入库；需要时按 `HANDOFF.md` §3 重建。版本历史未逐批打 tag，
-0.6.0 是 B6 交付时的版本号，0.7.0 是 B7，0.7.1 是远端扩展仓库，0.7.2 修复刷新失败时的前端报错并补 jsDelivr 镜像。
+0.6.0 是 B6 交付时的版本号，0.7.0 是 B7，0.7.1 是远端扩展仓库，0.7.2 修复刷新报错，0.7.3 将 jsDelivr 设为内置首选镜像。
 
 ---
 

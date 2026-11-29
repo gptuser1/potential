@@ -199,6 +199,7 @@ def state() -> dict:
             "defaultRepo": DEFAULT_REPO,
             "defaultBranch": DEFAULT_BRANCH,
             "mirrors": list(MIRRORS),
+            "jsdelivr": list(JSDELIVR),
             "cache": {
                 "ready": bool(cache and fresh),
                 "at": cache["at"] if cache else 0,
@@ -316,10 +317,9 @@ def _candidates(raw: str) -> list:
     out = []
     if cfg["mirror"]:
         out.append(_apply_mirror(cfg["mirror"], raw))
-    # 前三个 gh 前缀镜像通常最快，jsDelivr 放在它们后面兜底。
-    out.extend(m + raw for m in MIRRORS[:3])
+    # 内置源优先 jsDelivr，其次 gh 前缀镜像，最后直连。
     out.extend(_jsdelivr_urls(raw))
-    out.extend(m + raw for m in MIRRORS[3:])
+    out.extend(m + raw for m in MIRRORS)
     out.append(raw)
 
     seen = []
