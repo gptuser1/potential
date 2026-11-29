@@ -126,6 +126,7 @@ body.editing .tile .ti{
   transition:transform .16s ease,opacity .16s ease;
 }
 body.editing .tile:active .ti{transform:scale(.84)}
+body.editing .tile{touch-action:none}
 body.editing .tile.drag{z-index:30;position:relative}
 body.editing .tile.drag .ti{box-shadow:0 14px 30px rgba(0,0,0,.55);opacity:1}
 .ti .x{
