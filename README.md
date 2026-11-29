@@ -100,6 +100,7 @@ app/
   src/main/assets/builtin/             四个内置示例扩展
 docs/
   SPEC.md                              需求规格（v0.12，唯一事实来源）
+  EXTENSIONS.md                        扩展开发指南：清单、ctx 接口、网页、示例
   TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
 tests/                                 沙箱端到端测试（368 项）
@@ -113,6 +114,7 @@ ci/debug.keystore                      固定的 debug 签名（公开，保证�
 | 文档 | 什么时候看 |
 |---|---|
 | [HANDOFF.md](HANDOFF.md) | **接手第一份**：环境、构建、代码地图、协作约定 |
+| [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | **写扩展先看**：清单格式、ctx 全部接口、网页桥、完整示例 |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | 做到哪了、验过什么、还欠什么 |
 | [docs/SPEC.md](docs/SPEC.md) | 要做什么、边界在哪（FR / NFR / TC） |
 | [docs/TASKS.md](docs/TASKS.md) | 怎么拆的、每批的验收动作与落地记录 |
