@@ -947,3 +947,85 @@ zip -r ../notes.zip manifest.json main.py web icon.png
 ```
 
 zip 里可以直接是 `manifest.json`，也可以套一层 `notes/` 目录；导入时以清单里的 `id` 为准。
+
+---
+
+## 12. 发布到远端仓库
+
+除了打包 zip 手动导入，扩展也可以放到远端仓库供 App 直接获取。默认仓库：
+
+```
+https://github.com/gptuser1/potential-extensions
+```
+
+### 12.1 目录约定
+
+```
+index.json                 仓库清单
+<path>/manifest.json       每个扩展一个目录
+<path>/main.py
+<path>/web/index.html
+<path>/icon.svg
+```
+
+`index.json` 示例：
+
+```json
+{
+  "schema": 1,
+  "name": "Potential 扩展仓库",
+  "updated": "2026-11-29",
+  "extensions": [
+    {
+      "id": "remote-demo",
+      "name": "远端示例",
+      "version": "1.0.0",
+      "description": "从远端仓库按需下载的示例扩展",
+      "color": "#7C5CFF",
+      "permissions": [],
+      "path": "remote-demo",
+      "files": ["manifest.json", "main.py", "web/index.html", "icon.svg"]
+    }
+  ]
+}
+```
+
+规则：
+
+- `path` 是扩展目录，`files` 是相对该目录的文件列表。
+- App 只下载被选中扩展的 `files`，不会克隆整个仓库。
+- `files` 必须包含 `manifest.json`，其中的 `id` 必须与清单条目一致。
+- 清单里的 `version` 用于列表展示；安装后的真实版本以 `manifest.json` 为准。
+- 路径不能是绝对路径，不能包含 `..`、空段或控制字符。
+- 单个扩展最多 1000 个文件，单文件 16 MB，单次下载总量 32 MB。
+
+### 12.2 发布与更新
+
+1. 在仓库里新建 `<path>/`，放入清单、入口、页面和图标。
+2. 在根目录 `index.json` 增加或更新条目，`files` 列出全部需要的文件。
+3. 修改 `manifest.json` 的 `version`，同步更新 `index.json` 的 `version`。
+4. 提交并推送到默认分支（默认 `main`）。
+
+App 里刷新清单后，已安装旧版本的扩展会显示「更新」；更新沿用导入流程，保留扩展数据。
+
+### 12.3 镜像与自定义地址
+
+GitHub 仓库的文件地址是：
+
+```
+https://raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>
+```
+
+App 依次尝试自定义镜像和内置镜像（ghfast.top、ghproxy.cn、gh-proxy.com、
+gh-proxy.org、ghproxy.net），最后直连。自定义镜像可以是：
+
+- 前缀：`https://ghproxy.net/`，最终地址是「前缀 + 原始 URL」；
+- 模板：`https://example.com/?url={url}`，`{url}` 会被替换成原始 URL。
+
+仓库地址、分支和镜像在「扩展仓库」面板里配置，保存在 App 私有目录，重启后仍在。
+非 GitHub 地址按普通静态目录处理：`<仓库地址>/index.json` 与 `<仓库地址>/<path>/<file>`。
+
+### 12.4 安全提醒
+
+远端扩展与手动导入 zip 一样，会在 App 进程里执行完整 Python 代码，没有额外沙箱。
+仓库应只包含你信任的代码；App 会在获取前提示这一点。不要把仓库当成权限边界。

@@ -9,6 +9,7 @@ from shell import (
     loader,
     platform,
     ports,
+    repo,
     sched,
     server,
     service,
@@ -127,6 +128,8 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         desktop.init(data_dir or ".", klog)
         # 设置要在 restore 之前就绪：全局禁用与单扩展禁用决定谁能被加载
         settings.init(data_dir or ".", klog)
+        # 远端仓库配置：只读本地配置，不在这里发网络请求
+        repo.init(data_dir or ".", klog)
 
         # 通信三层的单例。store 落盘，bus 起派发线程，service 只是张表。
         store.init(Path(data_dir or ".") / "store.db", klog)

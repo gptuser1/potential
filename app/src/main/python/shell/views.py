@@ -345,6 +345,23 @@ pre{
   font:11.5px/1.6 ui-monospace,Menlo,Consolas,monospace;color:#B9C4D0;
   white-space:pre-wrap;word-break:break-word;
 }
+.rp2{display:flex;gap:8px}
+.rp2>div{flex:1;min-width:0}
+.rprow{
+  display:flex;align-items:center;gap:12px;padding:11px 0;
+  border-bottom:1px solid var(--line);
+}
+.rprow:last-child{border-bottom:none}
+.rpmeta{flex:1;min-width:0}
+.rpmeta b{font-size:14px;font-weight:550}
+.rpmeta span{display:block;color:var(--dim);font-size:11.5px;margin-top:1px}
+.rpmeta p{margin:3px 0 0;color:#8f9aa8;font-size:12px;line-height:1.5}
+.rprow button{flex:0 0 auto;padding:7px 12px;font-size:12.5px}
+.rpwarn{
+  border:1px solid #4a2f2f;background:#1d1414;color:#e2a0a0;
+  border-radius:10px;padding:9px 11px;font-size:11.5px;line-height:1.5;
+  margin:0 0 12px;
+}
 """
 
 
@@ -674,6 +691,7 @@ function openMain(){
     menuRow('管理扩展', '启停 / 权限 / 体积 / 备份', 'closeMenu();openManage()'),
     menuRow('新建扩展', '生成模板', 'closeMenu();openNew()'),
   menuRow('引导创建', '按步骤填清单、代码与页面', 'closeMenu();openWizard()'),
+  menuRow('扩展仓库', '从远端获取 / 更新扩展', 'closeMenu();openRepo()'),
     '<div class="msep"></div>',
     menuRow('导入 zip', '', 'closeMenu();doImport()'),
     menuRow('重扫目录', '', 'closeMenu();refresh()'),
@@ -978,6 +996,7 @@ function renderManage(){
     <div class="mgtop">
       <button class="primary" onclick="openNew()">新建扩展</button>
       <button onclick="openWizard()">引导创建</button>
+      <button onclick="openRepo()">扩展仓库</button>
       <span class="grow"></span>
       <button class="ghost" onclick="setSort('size')">按体积</button>
       <button class="ghost" onclick="setSort('name')">按名称</button>
@@ -1412,6 +1431,173 @@ async function wzCreate(btn){
     if(msg) msg.textContent = '创建失败：' + e.message;
   }finally{
     btn && (btn.disabled = false);
+  }
+}
+
+// ---------------------------------------------------------------- 扩展仓库
+
+let RP = {state: null, refreshing: false};
+
+async function openRepo(){
+  $('#repo').classList.add('on');
+  RP.state = null;
+  $('#repoBody').innerHTML = '<div class="snote">正在读取仓库配置…</div>';
+  try{
+    RP.state = await api('/api/repo');
+    repoRender();
+    if(!RP.state.cache.ready) repoRefresh(null, true);
+  }catch(e){
+    $('#repoBody').innerHTML =
+      `<div class="snote">读取失败：${esc(e.message)}</div>`;
+  }
+}
+
+function closeRepo(){ $('#repo').classList.remove('on'); }
+
+function repoRender(){
+  if(!RP.state) return;
+  const st = RP.state;
+  const cfg = st.config;
+  const idx = st.cache.index;
+  const when = st.cache.at
+    ? new Date(st.cache.at * 1000).toLocaleString()
+    : '';
+  const installed = {};
+  (DATA.exts || []).forEach(e => { installed[e.id] = e; });
+  const mirrors = (st.mirrors || [])
+    .map(m => m.replace('https://', '').replace(/\\/$/, ''))
+    .join(' · ');
+
+  let html = `
+    <div class="flabel">仓库地址</div>
+    <input class="field" id="rpUrl" spellcheck="false" autocapitalize="off"
+      value="${esc(cfg.url)}" placeholder="https://github.com/user/repo">
+    <div class="rp2">
+      <div>
+        <div class="flabel">分支</div>
+        <input class="field" id="rpBranch" spellcheck="false" autocapitalize="off"
+          value="${esc(cfg.branch)}" placeholder="main">
+      </div>
+      <div>
+        <div class="flabel">自定义镜像</div>
+        <input class="field" id="rpMirror" spellcheck="false" autocapitalize="off"
+          value="${esc(cfg.mirror)}" placeholder="留空使用内置镜像">
+      </div>
+    </div>
+    <div class="snote">
+      自定义镜像支持前缀（https://ghproxy.net/）或含 {url} 的模板。
+      留空时依次尝试：${esc(mirrors)}，最后直连。
+    </div>
+    <div class="sacts" style="margin:12px 0 10px">
+      <button onclick="repoSave(this)">保存并刷新</button>
+      <button class="ghost" onclick="repoRefresh(this)">只刷新清单</button>
+    </div>
+    <div class="snote" id="rpMsg">
+      ${st.cache.ready
+        ? `清单更新于 ${esc(when)}，共 ${idx.extensions.length} 个扩展。`
+        : '还没有清单，正在尝试获取…'}
+    </div>
+    <div class="rpwarn" style="margin-top:12px">
+      扩展会以当前 App 的权限在本机执行 Python 代码。只获取你信任的仓库。
+    </div>
+  `;
+
+  if(idx && idx.extensions){
+    html += `
+      <div class="sh" style="padding:14px 0 0">
+        <span>${esc(idx.name || '可用扩展')}</span>
+        <em>${idx.extensions.length} 个</em>
+      </div>`;
+    if(!idx.extensions.length){
+      html += '<div class="snote">仓库清单是空的。</div>';
+    }
+    html += idx.extensions.map(e => {
+      const cur = installed[e.id];
+      const same = cur && cur.version === e.version;
+      const label = cur ? (same ? '重新获取' : '更新') : '获取';
+      const now = cur ? ` · 已装 v${esc(cur.version)}` : '';
+      return `
+        <div class="rprow">
+          <div class="rpmeta">
+            <b>${esc(e.name)}</b>
+            <span>${esc(e.id)} · v${esc(e.version)}${now}</span>
+            <p>${esc(e.description || '（没有说明）')}</p>
+          </div>
+          <button class="${same ? 'ghost' : 'primary'}"
+            onclick="confirmAct(this,'确认获取',() => repoInstall('${esc(e.id)}', this))">${label}</button>
+        </div>`;
+    }).join('');
+  }
+  $('#repoBody').innerHTML = html;
+}
+
+async function repoSave(btn){
+  const url = $('#rpUrl').value.trim();
+  const branch = $('#rpBranch').value.trim();
+  const mirror = $('#rpMirror').value.trim();
+  btn.disabled = true;
+  const msg = $('#rpMsg');
+  if(msg) msg.textContent = '保存中…';
+  try{
+    RP.state = await post('/api/repo/config', {url, branch, mirror});
+    repoRender();
+    toast('仓库配置已保存', 1800);
+    await repoRefresh();
+  }catch(e){
+    if($('#rpMsg')) $('#rpMsg').textContent = '保存失败：' + e.message;
+    toast('保存失败：' + e.message, 3600);
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function repoRefresh(btn, quiet){
+  if(RP.refreshing) return;
+  RP.refreshing = true;
+  if(btn) btn.disabled = true;
+  const msg = $('#rpMsg');
+  if(msg) msg.textContent = '正在通过镜像拉取清单…';
+  try{
+    const d = await post('/api/repo/refresh', {});
+    if(RP.state){
+      RP.state = {
+        ...RP.state,
+        config: d.config,
+        cache: {ready: true, at: d.at, index: d.index},
+      };
+    }else{
+      RP.state = await api('/api/repo');
+    }
+    repoRender();
+    if(!quiet) toast(`清单已更新：${d.index.extensions.length} 个扩展`, 2400);
+  }catch(e){
+    if($('#rpMsg')) $('#rpMsg').textContent = '刷新失败：' + e.message;
+    if(!quiet) toast('刷新失败：' + e.message, 4200);
+  }finally{
+    RP.refreshing = false;
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function repoInstall(id, btn){
+  const idx = RP.state && RP.state.cache.index;
+  const e = idx ? idx.extensions.find(x => x.id === id) : null;
+  const old = btn.dataset.old || btn.textContent;
+  const oldCls = btn.dataset.cls || btn.className;
+  btn.disabled = true;
+  btn.textContent = '获取中…';
+  try{
+    const d = await post('/api/repo/install', {id});
+    DATA = {...DATA, ...d};
+    render();
+    toast(d.message || `已获取 ${id}`, 3000);
+    if($('#manage').classList.contains('on')) await manageLoad();
+    repoRender();
+  }catch(err){
+    btn.disabled = false;
+    btn.textContent = old;
+    btn.className = oldCls;
+    toast('获取失败：' + err.message, 4500);
   }
 }
 
@@ -1890,6 +2076,16 @@ _HEAD = """<!doctype html>
       <button class="primary" id="wzCreate" onclick="wzCreate(this)"
         style="display:none">创建</button>
     </div>
+  </div>
+</div>
+
+<div class="sheet" id="repo" onclick="if(event.target===this)closeRepo()">
+  <div class="panel" style="height:88vh">
+    <div class="ph">
+      <b>扩展仓库</b>
+      <button class="ghost" onclick="closeRepo()">关闭</button>
+    </div>
+    <div class="sbody" id="repoBody"></div>
   </div>
 </div>
 

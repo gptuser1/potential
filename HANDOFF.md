@@ -1,9 +1,9 @@
 # 交接文档
 
-> **一句话**：壳、运行时、能力面、通信、桌面、管理投放与稳定性都已经落地，当前版本 **0.7.0
+> **一句话**：壳、运行时、能力面、通信、桌面、管理投放、稳定性与远端仓库都已经落地，当前版本 **0.7.0
 > （versionCode 9）**；B6 / B7 沙箱验证通过，下一批是 **B8 交付**（release 签名、示例、安装说明）。
 >
-> 最后更新：2026-11-29 · 对应规格 `docs/SPEC.md` v0.13 · 任务表 `docs/TASKS.md`
+> 最后更新：2026-11-29 · 对应规格 `docs/SPEC.md` v0.14 · 任务表 `docs/TASKS.md`
 
 ---
 
@@ -23,12 +23,13 @@
 | 新建扩展 / App 内最小编辑器 / 回滚 | 可用 | 管理页 → 新建 / 编辑 |
 | 全量备份 / 恢复 | 可用 | 管理页 → 备份与恢复 |
 | 看门狗 / 运行时重启 / WebView 缓存清理 / 启动图 | 可用 | 管理页「稳定性」、主菜单「重启运行时」 |
+| 远端扩展仓库（清单 / 镜像 / 按需下载 / 缓存） | 可用 | 管理页或主菜单「扩展仓库」 |
 | release 签名 / 安装说明 / 首启引导 | **未做** | B8 |
 
 ### 1.2 验证到哪一步
 
 - **真机**：B1–B5 每一批都由用户在 arm64 Android 真机上装 APK 验证通过；B6 / B7 待验。
-- **沙箱**：`tests/` 下 399 项端到端断言全过（B3.5 67 / B4 85 / B5 56 / B6 119 / B7 72），
+- **沙箱**：`tests/` 下 449 项端到端断言全过（B3.5 67 / B4 85 / B5 56 / B6 121 / B7 72 / 仓库 48），
   跑法见 §3.3。测试直接驱动 `server.dispatch`，不需要起 Android。
 - **打包产物**：从 APK 里解出 `.pyc` 用 CPython 3.10.9 复跑同一套测试，结果一致。
 - **前端**：Chromium 实测长按、拖动、移除恢复、跨扩展跳转、管理/编辑面板、B7 维护入口，无 JS 报错。
@@ -148,11 +149,12 @@ python3.10 -m pip install requests   # 内核 httpclient 依赖；APK 内由 Cha
 python3.10 tests/test_b35.py         # 67 项：存储统计与清理
 python3.10 tests/test_b4.py          # 85 项：Store / Bus / Service / 拓扑
 python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 / 深链 / 删除
-python3.10 tests/test_b6.py          # 119 项：管理 / 开关 / 新建 / 引导创建 / 编辑器 / 备份恢复
+python3.10 tests/test_b6.py          # 121 项：管理 / 开关 / 新建 / 引导创建 / 编辑器 / 备份恢复
 python3.10 tests/test_b7.py          # 72 项：看门狗 / stopped / 缓存口径 / 启动接线
+python3.10 tests/test_repo.py        # 48 项：仓库配置 / 镜像 / 清单 / 按需下载 / 更新
 ```
 
-五个脚本都返回非 0 表示失败；用 `SRC=` / `ASSETS=` 可以指向解包后的 APK 验证 `.pyc`。
+六个脚本都返回非 0 表示失败；用 `SRC=` / `ASSETS=` 可以指向解包后的 APK 验证 `.pyc`。
 
 ### 3.4 装到真机
 
@@ -174,7 +176,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   <https://github.com/gptuser1/potential/releases/tag/ci-latest>。
 - **打 tag**：`git tag v0.7.0 && git push origin v0.7.0`，生成同名 Release。
 
-每次先跑 399 项测试再构建，APK 与 `.sha256` 同时出现在 Release 和 run 页面的 Artifacts。
+每次先跑 449 项测试再构建，APK 与 `.sha256` 同时出现在 Release 和 run 页面的 Artifacts。
 CI 使用仓库里的 `ci/debug.keystore` 签名，与早期本地构建同签名，可以直接覆盖安装；
 这是公开的 debug key，只服务于自用安装，B8 的正式签名另行配置。
 
@@ -196,11 +198,12 @@ Python 内核（app/src/main/python/）
   shell/server.py   780 行 路由分发 / 静态资源 / API
   shell/loader.py   524 行 扫描、加载、热重载、停止、惰性加载、stopped 状态
   shell/watchdog.py 264 行 调用级看门狗：deadline、栈 dump、异步异常注入
-  shell/views.py   1698 行 所有 HTML + CSS + JS（含桌面、管理、存储、拓扑）
+  shell/views.py   2242 行 所有 HTML + CSS + JS（含桌面、管理、存储、拓扑、仓库）
+  shell/repo.py     561 行 远端仓库：配置、镜像候选、清单、按需下载
   shell/ctx.py      220 行 扩展看到的 ctx，权限门控
   shell/manifest.py 219 行 清单解析与静态校验（7 类错误）
   shell/storage.py  351 行 占用统计（含 app_webview）与六种清理
-  shell/importer.py 247 行 zip 导入 / 备份 / 回滚支撑
+  shell/importer.py 571 行 zip 导入 / 备份 / 回滚支撑
   shell/sched.py    397 行 定时任务（cron / interval / at）
   shell/bus.py      295 行 事件总线（单派发线程）
   shell/service.py  275 行 服务注册与同步调用
@@ -309,12 +312,14 @@ B7 已落地：看门狗、进程级重启、WebView 缓存清理、no-store/LOA
 
 | 顺序 | 任务 | 要补什么 | 主要落点 |
 |---|---|---|---|
+| 0 | **T8.5 远端仓库** | 已落地：`index.json`、镜像回退、按需下载、缓存与 UI | `shell/repo.py`、`tests/test_repo.py` |
 | 1 | **T8.1 示例扩展 ×2** | 多页 + kv 的「便签」；纯后台 + 通知的「日报」 | `assets/builtin/` |
 | 2 | **T8.2 release 构建** | 自签 keystore、R8、ABI 只留 arm64，产物 < 75 MB | `app/build.gradle.kts`、CI |
-| 3 | **T8.3 安装说明** | 首次安装、未知来源、后台白名单 | `README.md` 或独立文档 |
+| 3 | **T8.3 安装说明** | 首次安装、未知来源、后台白名单、仓库地址 | `README.md` 或独立文档 |
 | 4 | **T8.4 首次启动引导** | 空桌面提示「导入 / 新建扩展」 | `views.py`、`MainActivity.kt` |
 
-**验收动作**：release APK 可覆盖安装；空 `plugins/` 时桌面有引导；两个新示例装上就能用。
+**验收动作**：release APK 可覆盖安装；空 `plugins/` 时桌面有引导；两个新示例装上就能用；
+「扩展仓库」能刷新清单并获取 `remote-demo`。
 B7 真机清单见 `docs/PROGRESS.md` §5，先验完再开 B8。
 
 ## 7. 已知问题与技术债
@@ -371,7 +376,7 @@ B7 真机清单见 `docs/PROGRESS.md` §5，先验完再开 B8。
 
 - [ ] clone 后 `./gradlew assembleDebug` 成功
 - [ ] `python3.10 tools/dev_server.py` 打开首页，`/api/exts` 有 4 个扩展
-- [ ] `tests/` 五个脚本 399 项全过
+- [ ] `tests/` 六个脚本 449 项全过
 - [ ] 装到真机，桌面 4 个图标，完成 §3.4 的 30 秒自检
 - [ ] 读 `docs/SPEC.md` §4（FR-1 至 FR-12）与 §6（技术约束）
 - [ ] 读 `docs/TASKS.md` 的 B7 落地情况与 B8 任务表

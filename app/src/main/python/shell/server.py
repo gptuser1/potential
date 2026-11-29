@@ -192,6 +192,44 @@ def _api(method, parts, qs, body, headers) -> Response:
 
         return error(404, "只支持 GET /api/storage 与 POST /api/storage/clear")
 
+    # /api/repo   远端扩展仓库
+    if parts[:1] == ["repo"]:
+        from . import importer, repo
+
+        try:
+            if len(parts) == 1 and method == "GET":
+                return json_response(repo.state())
+
+            if parts == ["repo", "config"] and method == "POST":
+                body_json = _body_json(body)
+                if not isinstance(body_json, dict):
+                    return error(400, "请求体必须是对象")
+                return json_response(
+                    repo.set_config(
+                        url=body_json.get("url"),
+                        branch=body_json.get("branch"),
+                        mirror=body_json.get("mirror"),
+                    )
+                )
+
+            if parts == ["repo", "refresh"] and method == "POST":
+                return json_response(repo.refresh())
+
+            if parts == ["repo", "install"] and method == "POST":
+                body_json = _body_json(body)
+                if not isinstance(body_json, dict):
+                    return error(400, "请求体必须是对象")
+                res = repo.install(k, str(body_json.get("id") or ""))
+                return json_response({**res, **_ext_payload(k)})
+
+            return error(
+                404, "只支持 GET /api/repo 与 POST config / refresh / install"
+            )
+        except repo.RepoError as e:
+            return json_response({"ok": False, "error": str(e)}, e.status)
+        except importer.ImportError_ as e:
+            return json_response({"ok": False, "error": str(e)}, 400)
+
     # /api/topology
     if parts == ["topology"] and method == "GET":
         return json_response(_topology())

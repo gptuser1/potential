@@ -427,6 +427,8 @@ print("\n[5] 页面：管理与编辑器入口")
 status, html = textcall("GET", "/")
 check("页面含扩展管理", "扩展管理" in html)
 check("页面含新建扩展", "新建扩展" in html)
+check("页面含引导创建", "引导创建" in html)
+check("页面含扩展仓库", "扩展仓库" in html)
 check("页面含编辑器", "历史备份" in html and "保存" in html)
 check("页面含备份恢复", "从备份恢复" in html)
 
