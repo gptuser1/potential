@@ -121,6 +121,7 @@ app/
     shell/                             Python 内核
   src/main/assets/                     静态资源（当前不含内置扩展）
 docs/
+  PHILOSOPHY.md                        设计哲学：缘起、主线、架构、业界参照
   SPEC.md                              需求规格（v0.14，唯一事实来源）
   EXTENSIONS.md                        扩展开发指南：清单、ctx 接口、网页、示例
   THEMES.md                            桌面主题包规范：外挂样式、覆盖契约、示例
@@ -136,6 +137,7 @@ ci/debug.keystore                      固定的 debug 签名（公开，保证�
 
 | 文档 | 什么时候看 |
 |---|---|
+| [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) | **先读这份**：为什么做、设计主线、架构与业界参照 |
 | [HANDOFF.md](HANDOFF.md) | **接手第一份**：环境、构建、代码地图、协作约定 |
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | **写扩展先看**：清单格式、ctx 全部接口、网页桥、完整示例 |
 | [docs/THEMES.md](docs/THEMES.md) | **做主题包先看**：外挂样式规范、CSS 覆盖契约、切换机制 |
