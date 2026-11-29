@@ -113,6 +113,15 @@
 - 外观只作用于桌面壳，不影响扩展自己的 WebView 页面。
 - 测试：三套沙箱 67 + 85 + 73 = 225 项全过；手机视口 390×844 实测切换无 JS 错误。
 
+**B5 补遗：桌面美化与外挂主题包**（未升版本号，内核改造 + 扩展仓库主题包）
+- 主界面每个分组改为毛玻璃面板：边框 + 圆角 + 间距 + `backdrop-filter`，背景加柔和光晕；
+  右上角的「收起 ▴」按钮从主界面移除（折叠功能仍可在设置里操作）。
+- 主题外挂（oh-my-zsh 式）：新增 `type: theme` 扩展类型，主题包从扩展仓库安装，
+  不在桌面占图标；`manifest.theme` 指向 CSS，首屏注入 `<style data-skin>`，
+  `ui.skin` 选择后切 `disabled` 即时生效、零请求；CSS 注入前清洗 `</style`/`@import`/执行向量。
+- 样式变量化：`--glass` / `--glow1/2` / `--pane-radius/blur/sat/pad/gap` 供主题覆写。
+- 规范见 `docs/THEMES.md`，示例包 `potential-extensions/theme-midnight/`。
+
 
 ### B6 管理与投放
 

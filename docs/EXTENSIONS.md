@@ -118,6 +118,8 @@ python3.10 tools/dev_server.py --port 31001 --plugins ./plugins --data ./data
 | `name` | 是 | string | 桌面显示名，不能为空 |
 | `version` | 是 | string | `1.2.3` 形式，可带 `-beta.1` / `+build` 后缀 |
 | `entry` | 是 | string | Python 入口模块，`main` 表示 `main.py` 或 `main/__init__.py` |
+| `type` | 否 | string | `app`（默认，普通扩展）或 `theme`（主题包，不占桌面图标；详见 [THEMES.md](THEMES.md)） |
+| `theme` | 否 | string | 主题包 CSS 路径，相对扩展根；配合 `type: theme` 使用 |
 | `permissions` | 是 | array | 权限字符串数组，可为空 `[]` |
 | `web` | 否 | string | 界面入口文件，相对扩展根；有它才会显示网页 |
 | `icon` | 否 | string | 图标路径，相对扩展根 |

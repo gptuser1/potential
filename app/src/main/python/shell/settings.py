@@ -6,7 +6,7 @@
      "watchdogTimeout": 5, "cardRefresh": 15, "httpTimeout": 15,
      "ui": {"theme": "dark", "view": "grid", "density": "normal",
             "font": "normal", "accent": "#4C8DFF", "cards": true,
-            "collapsed": []}}
+            "collapsed": [], "skin": ""}}
 
 pausedRunning 不是用户设置，是总开关关闭前正在运行的集合。关闭时内核会
 把所有扩展下线，重新打开时按这份快照恢复；否则 state.json 被清空，用户
@@ -18,6 +18,7 @@ settings.json，因此会被「备份与恢复」整份带走。
 
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -42,6 +43,7 @@ UI_DEFAULT = {
     "accent": "#4C8DFF",  # 预设色板之一
     "cards": True,        # 卡片区是否显示
     "collapsed": [],      # 折叠起来的分组名
+    "skin": "",           # 外挂主题包 id；空串 = 只用内置样式
 }
 UI_CHOICES = {
     "theme": ("dark", "black"),
@@ -140,6 +142,9 @@ def _clean_ui(value):
     cards = raw.get("cards")
     if isinstance(cards, bool):
         out["cards"] = cards
+    skin = raw.get("skin")
+    if isinstance(skin, str) and re.match(r"^[a-z0-9][a-z0-9-]{0,62}$", skin):
+        out["skin"] = skin
     out["collapsed"] = _ids(raw.get("collapsed"))[:64]
     return out
 

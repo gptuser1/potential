@@ -13,14 +13,25 @@ CSS = """
   --bg:#0B0D10; --panel:#151A20; --panel2:#1B2129; --line:#252C35;
   --text:#E8ECF2; --dim:#7F8B99; --accent:#4C8DFF;
   --ok:#3DDC84; --warn:#FFB020; --err:#FF5C5C; --r:14px;
+  --glass:rgba(27,33,41,.58); --glass-bd:rgba(255,255,255,.07);
+  /* 皮肤可覆盖的几何/光晕变量（oh-my-zsh 式变量契约） */
+  --glow1:rgba(76,141,255,.12); --glow2:rgba(150,96,255,.10);
+  --pane-radius:18px; --pane-blur:14px; --pane-sat:140%;
+  --pane-pad:13px 12px 15px; --pane-gap:16px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text)}
+html{margin:0;background:var(--bg);color:var(--text)}
 body{
+  margin:0;color:var(--text);
   font:15px/1.5 -apple-system,"Noto Sans SC","PingFang SC",system-ui,sans-serif;
   padding:0 0 calc(28px + env(safe-area-inset-bottom));
   overscroll-behavior-y:contain;
   -webkit-user-select:none;user-select:none;
+  background:
+    radial-gradient(920px 520px at 8% -6%, var(--glow1), transparent 58%),
+    radial-gradient(780px 500px at 105% 2%, var(--glow2), transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
 }
 a{color:var(--accent);text-decoration:none}
 button{
@@ -57,10 +68,18 @@ header{
 /* ---------------------------------------------------------------- 桌面 */
 
 .desk{padding:2px 10px 0}
-.grp{margin-top:28px}
+/* 每个栏目是一块独立的毛玻璃面板：边框 + 圆角 + 间距 + 背景模糊 */
+.grp{
+  margin-top:var(--pane-gap);padding:var(--pane-pad);border-radius:var(--pane-radius);
+  background:var(--glass);border:1px solid var(--glass-bd);
+  box-shadow:0 6px 22px rgba(0,0,0,.22),0 1px 0 rgba(255,255,255,.04) inset;
+  -webkit-backdrop-filter:blur(var(--pane-blur)) saturate(var(--pane-sat));
+  backdrop-filter:blur(var(--pane-blur)) saturate(var(--pane-sat));
+}
 .gh{
   display:flex;align-items:baseline;justify-content:space-between;
-  margin:0 10px 5px;font-size:11.5px;color:var(--dim);letter-spacing:.4px;
+  margin:0 2px 11px;font-size:11.5px;color:var(--dim);letter-spacing:.6px;
+  font-weight:600;text-transform:uppercase;
 }
 .gh em{font-style:normal;color:#4B535C}
 .grid{
@@ -131,8 +150,8 @@ body.editing .edbar{display:flex}
 
 /* ---------------------------------------------------------------- 卡片 */
 
-.cwrap{margin-top:24px}
-.cgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:8px 2px 2px}
+.cwrap{margin-top:0}
+.cgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:0}
 .card{
   text-align:left;background:var(--panel);border:1px solid var(--line);
   border-radius:13px;padding:12px 13px;min-width:0;
@@ -448,6 +467,8 @@ pre{
 html[data-theme="black"]{
   --bg:#000000;--panel:#0A0A0A;--panel2:#131313;--line:#202020;
   --text:#F2F4F7;--dim:#828B96;
+  --glass:rgba(14,14,14,.62);--glass-bd:rgba(255,255,255,.06);
+  --glow1:rgba(255,255,255,.05);--glow2:rgba(255,255,255,.02);
 }
 html[data-theme="black"] header{
   background:linear-gradient(180deg,#000 74%,rgba(0,0,0,.88));
@@ -538,6 +559,12 @@ function applyUI(ui){
   const accent = ui.accent || '#4C8DFF';
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent-soft', rgba(accent, .14));
+  // 外挂主题：按 id 切 <style data-skin> 的 disabled，零请求、零闪屏。
+  // 找不到对应 style（主题被禁用/删除）时静默回落到内置样式。
+  const skin = String(ui.skin || '');
+  document.querySelectorAll('style[data-skin]').forEach(el => {
+    el.disabled = el.getAttribute('data-skin') !== skin;
+  });
 }
 applyUI(uiCfg());
 
@@ -620,7 +647,8 @@ function tile(e){
 }
 
 function render(){
-  const list = ordered();
+  // 主题包是样式不是应用：桌面不显示图标，只在设置页的主题选择器里出现。
+  const list = ordered().filter(e => e.type !== 'theme');
   const s = DATA.stats || {};
   const conf = DATA.settings || {extensionsEnabled: true, disabled: []};
   const offAll = conf.extensionsEnabled === false;
@@ -661,11 +689,10 @@ function render(){
   $('#desk').innerHTML = gs.map(g => {
     const gname = g.name || '其他';
     const isFold = folded.includes(gname);
-    return `${single ? '' : `<div class="gh" data-g="${esc(gname)}"
-        onclick="toggleGroup(this.dataset.g)"><span>${esc(gname)}</span>
-        <em class="gfold">${isFold ? '展开 ▾' : '收起 ▴'}</em></div>`}
+    return `<section class="grp">${single ? '' : `<div class="gh" data-g="${esc(gname)}"
+        onclick="toggleGroup(this.dataset.g)"><span>${esc(gname)}</span></div>`}
     <div class="grid${listMode ? ' listview' : ''}${isFold ? ' folded' : ''}">${
-      g.items.map(tile).join('')}</div>`;
+      g.items.map(tile).join('')}</div></section>`;
   }).join('');
 
   // 卡片区开关
@@ -941,7 +968,7 @@ function renderCards(){
   const box = $('#cards');
   if(!CARDS.length){ box.innerHTML = ''; return; }
 
-  box.innerHTML = `<div class="gh"><span>卡片</span></div>
+  box.innerHTML = `<section class="grp"><div class="gh"><span>卡片</span></div>
     <div class="cgrid">${CARDS.map(c => {
       const off = c.state !== 'running';
       const val = off ? '—' : (c.error ? '!' : (c.value ?? '—'));
@@ -956,7 +983,7 @@ function renderCards(){
         <div class="cv">${esc(String(val))}</div>
         <div class="cf">${esc(foot)}</div>
       </button>`;
-    }).join('')}</div>`;
+    }).join('')}</div></section>`;
 
   box.querySelectorAll('.card').forEach(el => {
     el.addEventListener('click', () => openExt(el.dataset.id, '/'));
@@ -1243,6 +1270,20 @@ function renderMgPers(conf){
     <div class="sh"><span>外观</span><em>只影响桌面，不改扩展页面</em></div>
     ${segRow('主题', '深色为默认，纯黑更适合 OLED 省电', 'theme',
       ['dark','black'], ['深色','纯黑'])}
+    ${(() => {
+      const skins = DATA.themes || [];
+      const cur = ui.skin || '';
+      const chips = [{id:'', name:'内置'}].concat(skins).map(t =>
+        `<button class="${t.id === cur ? 'on' : ''}"
+          onclick="pickUI('skin','${esc(t.id)}',this)">${esc(t.name)}</button>`
+      ).join('');
+      return `<div class="srow">
+        <div class="shd"><b>主题包</b><span>${esc(
+          (skins.find(t => t.id === cur) || {}).name || '内置')}</span></div>
+        <div class="smeta">外挂样式包，从扩展仓库获取；不选则用内置主题</div>
+        <div class="seg">${chips}</div>
+      </div>`;
+    })()}
     ${segRow('视图', '宫格看图标，列表看名称与描述', 'view',
       ['grid','list'], ['宫格','列表'])}
     ${segRow('图标密度', '只影响宫格视图', 'density',
@@ -2527,6 +2568,7 @@ _HEAD = """<!doctype html>
 <meta name="color-scheme" content="dark">
 <title>Potential</title>
 <style>__CSS__</style>
+__THEMES__
 </head><body>
 <header>
   <div class="title">
@@ -2631,10 +2673,12 @@ _HEAD = """<!doctype html>
 </body></html>"""
 
 
-def manage_page(payload: dict, kernel_version: str) -> str:
+def manage_page(payload: dict, kernel_version: str, theme_css: str = "") -> str:
     """payload 是 server._ext_payload 的结果，直接嵌进页面。
 
     首屏不再等一次 XHR：桌面在 HTML 到达时就已经画好，点图标不会点空。
+    theme_css 是各主题包 <style data-skin disabled>…</style> 的拼接，进来后
+    按 ui.skin 由 JS 切换 disabled，切换不重新拉页面。
     """
     import json as _json
 
@@ -2644,6 +2688,7 @@ def manage_page(payload: dict, kernel_version: str) -> str:
 
     head = (
         _HEAD.replace("__CSS__", CSS)
+        .replace("__THEMES__", theme_css or "")
         .replace("__VERSION__", kernel_version)
     )
     return head.replace(

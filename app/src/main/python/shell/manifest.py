@@ -112,12 +112,25 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
     if not isinstance(color, str) or not COLOR_RE.match(color):
         color = DEFAULT_COLOR
 
+    # 类型：app（默认，普通扩展，桌面上占图标）/ theme（纯样式包，不占图标）。
+    ext_type = raw.get("type", "app")
+    if ext_type not in ("app", "theme"):
+        ext_type = "app"
+
+    # 主题包：theme 指向一份 CSS，桌面生成时注入并覆盖默认样式。
+    # 指向不存在的文件不阻断加载（和 icon 一样），只是没有主题效果。
+    theme = _rel(raw.get("theme"))
+    if theme and (".." in Path(theme).parts or not (ext_dir / theme).is_file()):
+        theme = None
+
     return {
         "id": ext_id,
         "name": name.strip(),
         "version": version,
         "entry": entry,
+        "type": ext_type,
         "web": web,
+        "theme": theme,
         "icon": _rel(raw.get("icon")),
         "color": color,
         "description": str(raw.get("description") or "").strip(),

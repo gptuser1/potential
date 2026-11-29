@@ -1,0 +1,9 @@
+{
+  "id": "theme-test",
+  "name": "测试主题",
+  "version": "1.0.0",
+  "entry": "main",
+  "type": "theme",
+  "theme": "theme.css",
+  "permissions": []
+}

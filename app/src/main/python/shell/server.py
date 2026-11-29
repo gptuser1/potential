@@ -90,11 +90,27 @@ def dispatch(method: str, raw_path: str, query: str, body: bytes, headers) -> Re
 
 def _index() -> Response:
     k = kernel()
+    from . import theme
+
+    # CSS 内联进首屏；清单随 payload 给前端做选择器（load() 重取也带着）。
+    theme_css = "".join(
+        '<style data-skin="%s" disabled>%s</style>' % (
+            _esc_attr(t["id"]), t["css"]
+        )
+        for t in theme.collect(k)
+    )
     return Response(
         200,
-        views.manage_page(_ext_payload(k), kernel_version=_ver()),
+        views.manage_page(_ext_payload(k), kernel_version=_ver(), theme_css=theme_css),
         "text/html; charset=utf-8",
         NO_STORE,
+    )
+
+
+def _esc_attr(value: str) -> str:
+    return (
+        str(value).replace("&", "&amp;").replace('"', "&quot;")
+        .replace("<", "&lt;").replace(">", "&gt;")
     )
 
 
@@ -476,11 +492,11 @@ def _ext_payload(k) -> dict:
         "watchdogTimeout": 5,
         "cardRefresh": 15,
         "httpTimeout": 15,
-        "ui": {
-            "theme": "dark", "view": "grid", "density": "normal",
-            "font": "normal", "accent": "#4C8DFF", "cards": True,
-            "collapsed": [],
-        },
+            "ui": {
+                "theme": "dark", "view": "grid", "density": "normal",
+                "font": "normal", "accent": "#4C8DFF", "cards": True,
+                "collapsed": [], "skin": "",
+            },
     }
     disabled = set(conf["disabled"])
     for e in exts:
@@ -488,6 +504,8 @@ def _ext_payload(k) -> dict:
         # 管理页要能看到并操作它们。
         e["enabled"] = bool(conf["extensionsEnabled"]) and e["id"] not in disabled
     order, hidden = desktop.layout([e["id"] for e in exts])
+    from . import theme
+    themes = theme.collect(k)
     return {
         "ok": True,
         "exts": exts,
@@ -495,6 +513,9 @@ def _ext_payload(k) -> dict:
         "kernel": _ver(),
         "desktop": {"order": order, "hidden": hidden},
         "settings": conf,
+        # 主题清单随每次 payload 返回：load() 重取后选择器不会丢。
+        # CSS 本体只在首屏注入，这里只带 id/name。
+        "themes": [{"id": t["id"], "name": t["name"]} for t in themes],
     }
 
 
