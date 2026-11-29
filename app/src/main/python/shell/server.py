@@ -276,11 +276,19 @@ def _api(method, parts, qs, body, headers) -> Response:
             try:
                 res = mgr.add(
                     body_json.get("name"), body_json.get("uri"),
-                    body_json.get("mode", "rw"),
+                    body_json.get("mode", "ro"),
                 )
             except (ValueError, TypeError) as e:
                 return error(400, str(e))
             return json_response(res)
+        if parts == ["mounts", "rename"] and method == "POST":
+            body_json = _body_json(body) or {}
+            try:
+                return json_response(
+                    mgr.rename(body_json.get("name"), body_json.get("to"))
+                )
+            except (ValueError, KeyError) as e:
+                return error(400, f"重命名失败：{e}")
         if parts == ["mounts", "remove"] and method == "POST":
             body_json = _body_json(body) or {}
             return json_response(mgr.remove(body_json.get("name")))
@@ -292,7 +300,7 @@ def _api(method, parts, qs, body, headers) -> Response:
                 )
             except (ValueError, KeyError) as e:
                 return error(400, f"没有这个卷或模式非法：{e}")
-        return error(404, "只支持 GET /api/mounts 与 add / remove / mode")
+        return error(404, "只支持 GET /api/mounts 与 add / remove / mode / rename")
 
     # /api/topology
     if parts == ["topology"] and method == "GET":

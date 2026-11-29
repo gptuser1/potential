@@ -26,7 +26,8 @@ from typing import Protocol, runtime_checkable
 
 from . import mountio
 
-NAME_RE = re.compile(r"^[^\x00-\x1f/\\]{1,32}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+NAME_HINT = "卷名只能用英文、数字、下划线和减号，长度 1–32"
 MODES = ("ro", "rw")
 
 
@@ -291,19 +292,53 @@ class MountManager:
 
     # ---- 管理面（宿主调用） ----
 
-    def add(self, name, uri, mode="rw") -> dict:
+    def add(self, name, uri, mode="ro") -> dict:
         n = valid_name(name)
         if not n:
-            raise ValueError("卷名不能用 / 和 \\，且长度 1–32")
+            raise ValueError(NAME_HINT)
         u = str(uri or "").strip()
         if not u:
             raise ValueError("treeUri 不能为空")
         if mode not in MODES:
             raise ValueError("mode 只能是 ro 或 rw")
         with _lock:
+            existing = self._mounts.get(n)
+            if existing is not None and existing["uri"] != u:
+                n = self._unique(n)
             self._mounts[n] = {"uri": u, "mode": mode}
             self._persist()
         return {"ok": True, "name": n, "mode": mode}
+
+    def add_json(self, name, uri, mode="ro") -> str:
+        """给 Kotlin 桥用：直接返回 JSON 字符串，避免 Python repr 拼进 JS。"""
+        try:
+            return json.dumps(self.add(name, uri, mode), ensure_ascii=False)
+        except (ValueError, TypeError) as e:
+            return json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False)
+
+    def _unique(self, name: str) -> str:
+        base = name[:28]
+        i = 2
+        while f"{base}-{i}" in self._mounts:
+            i += 1
+        return f"{base}-{i}"[:32]
+
+    def rename(self, name, new) -> dict:
+        old = str(name or "")
+        n = valid_name(new)
+        if not n:
+            raise ValueError(NAME_HINT)
+        with _lock:
+            info = self._mounts.get(old)
+            if info is None:
+                raise KeyError(old)
+            if n != old:
+                if n in self._mounts:
+                    raise ValueError(f"卷名 «{n}» 已存在")
+                del self._mounts[old]
+                self._mounts[n] = info
+                self._persist()
+        return {"ok": True, "name": n}
 
     def remove(self, name) -> dict:
         n = str(name or "")

@@ -626,19 +626,20 @@ ctx.log.exception("出错了")        # 附带当前 traceback
 
 需要 `"permissions": ["storage"]`。
 
-用户在「设置 → 挂载卷」里通过系统授权选一个文件夹，起一个卷名。扩展只看到卷名和相对路径，
+用户在「设置 → 挂载卷」里通过系统授权选一个文件夹，起一个卷名。卷名只能用英文、数字、
+下划线和减号（1–32 个字符），添加后可在设置页重命名。扩展只看到卷名和相对路径，
 拿不到真实路径，也拼不出授权范围之外的地址：
 
 ```python
-ctx.mount.names()                    # ["照片", "文档"]
-ctx.mount.has("照片")
-vol = ctx.mount.get("照片")          # 拿到一个和 ctx.fs 同构的对象
+ctx.mount.names()                    # ["photos", "docs"]
+ctx.mount.has("photos")
+vol = ctx.mount.get("photos")        # 拿到一个和 ctx.fs 同构的对象
 
 vol.read_text("2024/summer/a.txt")
 vol.list("2024")                     # [{name, dir, size, mtime}, ...]
 vol.write_text("2024/note.txt", "hi")   # 只读卷会抛 PermissionError
 vol.exists("a.jpg"); vol.is_dir("2024"); vol.size("a.jpg")
-vol.mkdir("备份"); vol.remove("旧.txt")
+vol.mkdir("backup"); vol.remove("old.txt")
 vol.walk("")                         # 递归遍历，目录/文件同一接口
 ```
 
@@ -647,6 +648,7 @@ vol.walk("")                         # 递归遍历，目录/文件同一接口
 
 约定：
 
+- 卷名只允许 `A–Z a–z 0–9 _ -`，长度 1–32；重名会加 `-2`、`-3` 后缀。
 - 路径只接受相对形式；绝对路径、`..`、控制字符一律 `PermissionError`。
 - 卷默认是只读；在设置页可切为可写。
 - 卷不存在、授权被系统收回时，`get()` 返回一个替身对象，在**调用点**抛 `PermissionError`

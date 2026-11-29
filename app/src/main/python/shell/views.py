@@ -274,6 +274,12 @@ pre{
 .knum{width:100%;padding:7px 8px;border-radius:8px;border:1px solid var(--line);
   background:#0E1216;color:var(--text);font:13px ui-monospace,Menlo,monospace;outline:none}
 .knum:focus{border-color:var(--accent)}
+.mntin{
+  width:100%;margin-top:8px;padding:8px 10px;border-radius:8px;
+  border:1px solid var(--line);background:#0E1216;color:var(--text);
+  font:13px ui-monospace,Menlo,monospace;outline:none;letter-spacing:.4px;
+}
+.mntin:focus{border-color:var(--accent)}
 .snote{color:#5C6773;font-size:11.5px;line-height:1.7;margin:6px 2px 0}
 .snote code{font-family:ui-monospace,Menlo,monospace;word-break:break-all;color:#6E7A87}
 
@@ -1115,6 +1121,7 @@ window.__importResult = async function(d){
 
 let MANAGE = {sort: 'size', usage: {}, webview: {bytes: 0}, storage: null};
 let MSUB = null;                    // 设置子页；null 是根目录
+let MEDIT = null;                   // 正在重命名的卷名
 
 const MSUB_TITLE = {
   exts: '管理扩展', kernel: '内核参数', store: '存储',
@@ -1132,11 +1139,13 @@ function closeManage(){ $('#manage').classList.remove('on'); }
 
 function mgGo(sub){
   MSUB = sub;
+  MEDIT = null;
   renderManage();
   $('#manageBody').scrollTop = 0;
 }
 function mgBack(){
   MSUB = null;
+  MEDIT = null;
   renderManage();
   $('#manageBody').scrollTop = 0;
 }
@@ -1529,26 +1538,42 @@ function jsq(s){ return "'" + String(s).split("'").join("\\\\'")
 
 function renderMgMounts(){
   const list = DATA.mounts || [];
-  const rows = list.map(v => `
-    <div class="srow">
+  if(MEDIT && !list.some(v => v.name === MEDIT)) MEDIT = null;
+  const rows = list.map(v => {
+    if(MEDIT === v.name){
+      return `<div class="srow">
+        <div class="shd"><b>重命名卷</b><span>${v.read_only ? '只读' : '可写'}</span></div>
+        <input class="mntin" id="mntName" maxlength="32" value="${esc(v.name)}"
+          autocapitalize="off" autocomplete="off" spellcheck="false">
+        <div class="snote">只能用英文、数字、下划线、减号，1–32 个字符。</div>
+        <div class="sacts">
+          <button class="primary" onclick="mountRenameSave(${jsq(v.name)}, this)">保存</button>
+          <button class="ghost" onclick="mountRenameCancel()">取消</button>
+        </div>
+      </div>`;
+    }
+    return `<div class="srow">
       <div class="shd">
         <b>${esc(v.name)}</b>
         <span>${v.read_only ? '只读' : '可写'}</span>
       </div>
       <div class="smeta">ctx.mount.get('${esc(v.name)}')</div>
       <div class="sacts">
+        <button class="ghost" onclick="mountRenameStart(${jsq(v.name)})">重命名</button>
         <button onclick="mountMode(${jsq(v.name)}, '${v.read_only ? 'rw' : 'ro'}', this)">
           ${v.read_only ? '改为可写' : '改为只读'}</button>
         <button onclick="mountRemove(${jsq(v.name)}, this)">移除</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   $('#manageBody').innerHTML = `
     <div class="sh"><span>挂载卷</span><em>${list.length} 个</em></div>
     <div class="srow">
       <div class="shd"><b>把文件夹挂进来</b><span>系统授权</span></div>
       <div class="smeta">选一个文件夹，扩展通过卷名访问，看不到真实路径。</div>
       <div class="sacts"><button onclick="doPickMount(this)">＋ 添加文件夹</button></div>
-      <div class="snote">默认只读；需要写入时改模式。文件夹授权由系统保存，
+      <div class="snote">默认只读；需要写入时改模式。卷名只能使用英文、数字、
+        下划线和减号，添加后可在下方重命名。文件夹授权由系统保存，
         可在系统设置里随时收回。</div>
     </div>
     ${rows || '<div class="snote">还没有挂载卷。</div>'}
@@ -1579,11 +1604,46 @@ window.__mountResult = async function(d){
   renderMgMounts();
 };
 
+function mountRenameStart(name){
+  MEDIT = name;
+  renderMgMounts();
+  const input = $('#mntName');
+  if(input){ input.focus(); input.select(); }
+}
+
+function mountRenameCancel(){
+  MEDIT = null;
+  renderMgMounts();
+}
+
+async function mountRenameSave(old, btn){
+  const to = (($('#mntName') || {}).value || '').trim();
+  if(!/^[A-Za-z0-9_-]{1,32}$/.test(to)){
+    toast('卷名只能用英文、数字、下划线、减号（1–32 位）', 3200);
+    return;
+  }
+  if(to === old){ MEDIT = null; renderMgMounts(); return; }
+  btn && (btn.disabled = true);
+  try{
+    const d = await api('/api/mounts/rename', {method:'POST',
+      body: JSON.stringify({name: old, to})});
+    if(!d || !d.ok) throw new Error((d && d.error) || '重命名失败');
+    MEDIT = null;
+    await manageLoad();
+    renderMgMounts();
+    toast(`已重命名为 ${to}`);
+  }catch(e){
+    toast('重命名失败：' + e.message, 3400);
+    if(btn) btn.disabled = false;
+  }
+}
+
 async function mountMode(name, mode, btn){
   btn && (btn.disabled = true);
   try{
-    await api('/api/mounts/mode', {method:'POST',
+    const d = await api('/api/mounts/mode', {method:'POST',
       body: JSON.stringify({name, mode})});
+    if(!d || !d.ok) throw new Error((d && d.error) || '切换失败');
     await manageLoad();
     renderMgMounts();
   }catch(e){ toast('操作失败：' + e.message, 3000); if(btn) btn.disabled = false; }
@@ -1592,8 +1652,9 @@ async function mountMode(name, mode, btn){
 async function mountRemove(name, btn){
   btn && (btn.disabled = true);
   try{
-    await api('/api/mounts/remove', {method:'POST',
+    const d = await api('/api/mounts/remove', {method:'POST',
       body: JSON.stringify({name})});
+    if(!d || !d.ok) throw new Error((d && d.error) || '移除失败');
     await manageLoad();
     renderMgMounts();
   }catch(e){ toast('操作失败：' + e.message, 3000); if(btn) btn.disabled = false; }

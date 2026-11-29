@@ -207,15 +207,17 @@
 |---|---|---|---|
 | B3.5 | 67 项 | 统计口径、四类清理、删除保留/不保留、tmp、HTTP API、页面渲染 | 通过 |
 | B4 | 85 项 | Store 前缀与持久化、Bus 通配与异常隔离、Service 调用与撤销、示例链路、拓扑 | 通过 |
-| B5 | 56 项 | 布局持久化、图标解析与负向用例、卡片范围、深链回退、删除扩展清位置 | 通过 |
+| B5 | 73 项 | 布局持久化、图标解析与负向用例、卡片范围、深链回退、删除扩展清位置、编辑态拖动 | 通过 |
 | B6 | 138 项 | 设置持久化、内核参数、总开关快照恢复、禁用拦截、创建向导、编辑器备份回滚、编辑页面、备份内容与整份恢复、zip slip、设置分组与关于页 | 待真机 |
 | B7 | 72 项 | 看门狗 504 / stopped / 不自动重载、总线与定时任务存活、no-store 覆盖、`app_webview` 体积与 200 MB 阈值、Kotlin 接线静态检查 | 待真机 |
 | 仓库 | 55 项 | 配置持久化、线路选择、镜像候选与非法配置、清单缓存、越界项跳过、按需下载、更新保留数据、缺文件失败不落盘、API 错误码 | 待真机 |
-| **合计** | **473 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` / `test_repo.py` | |
+| 挂载卷 | 52 项 | 路径防线、FS 同构、只读/可写、卷名约束、默认只读、重名后缀、重命名、add_json | 待真机 |
+| 主题 | 30 项 | 主题包扫描、CSS 注入、非法主题回退 | 待真机 |
+| **合计** | **572 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` / `test_repo.py` / `test_mount.py` / `test_theme.py` | |
 
 补充验证：
 
-- GitHub Actions（`.github/workflows/release.yml`）上同一套 473 项测试通过，APK 发布到
+- GitHub Actions（`.github/workflows/release.yml`）上同一套 572 项测试通过，APK 发布到
   `ci-latest` Release；构建后断言签名指纹与 `ci/debug.keystore` 一致。
 - 从 APK 解出 `.pyc`，用 CPython 3.10.9 复跑同一套测试，结果一致（确认打包内容与源码一致）。
 - Chromium 实测长按菜单、拖动排序、移除后恢复、跨扩展跳转，控制台无 JS 报错。

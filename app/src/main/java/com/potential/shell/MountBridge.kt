@@ -184,13 +184,17 @@ object MountBridge {
         return if (node.isFile) node.length() else 0L
     }
 
-    /** 授权名建议：从 treeUri 的 document id 末段取，给用户一个可读的默认卷名。 */
+    /** 授权名建议：从 treeUri 的 document id 末段取，清洗成合法卷名字符集。 */
     @JvmStatic
     fun suggestName(uri: String): String {
         return try {
             val id = DocumentsContract.getTreeDocumentId(Uri.parse(uri)) ?: ""
             val last = id.substringAfterLast('/').ifBlank { id }
-            Uri.decode(last).take(32)
+            val cleaned = Uri.decode(last)
+                .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                .trim('_')
+                .take(32)
+            cleaned.ifBlank { "volume" }
         } catch (t: Throwable) {
             "volume"
         }

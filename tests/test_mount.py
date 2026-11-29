@@ -87,23 +87,63 @@ except PermissionError:
     check("只读卷拒绝写", True)
 
 print("\n[4] MountManager 注册 / 持久化 / 替身")
-res = mgr.add("照片", str(tree), "rw")
-eq("add 返回名字", res["name"], "照片")
-eq("names", mgr.names(), ["照片"])
+res = mgr.add("photos", str(tree), "rw")
+eq("add 返回名字", res["name"], "photos")
+eq("names", mgr.names(), ["photos"])
 eq("list 不泄露 treeUri", mgr.list()[0].keys() >= {"name", "mode", "read_only"}, True)
 check("list 不含 uri 字段", "uri" not in mgr.list()[0])
 
-vol = mgr.get("照片")
+vol = mgr.get("photos")
 check("get 返回 Volume", isinstance(vol, Volume))
 eq("持久化后重载能拿到卷",
-   mount.MountManager(root, io=io).names(), ["照片"])
-missing = mgr.get("不存在")
+   mount.MountManager(root, io=io).names(), ["photos"])
+missing = mgr.get("missing")
 check("缺失卷是替身", isinstance(missing, Missing))
 gone = Volume("x", "/no/such", io)  # 构造正常，读失败由后端抛
-mgr.set_mode("照片", "ro")
-eq("改只读", mgr.get("照片").read_only, True)
-eq("remove", mgr.remove("照片")["removed"], True)
+mgr.set_mode("photos", "ro")
+eq("改只读", mgr.get("photos").read_only, True)
+eq("remove", mgr.remove("photos")["removed"], True)
 eq("remove 后为空", mgr.names(), [])
+
+print("\n[4.5] 卷名约束 / 默认只读 / 自动后缀 / 重命名 / add_json")
+for bad in ("照片", "a b", "a/b", "a.b", "-" * 33, "", None):
+    try:
+        mgr.add(bad, str(tree))
+        check(f"拒绝非法卷名 {bad!r}", False, "没抛异常")
+    except ValueError:
+        check(f"拒绝非法卷名 {bad!r}", True)
+
+mgr.add("docs", str(tree))
+eq("add 默认只读", mgr.get("docs").read_only, True)
+dup = mgr.add("docs", str(tree / "other"))
+eq("同名不同 URI 自动后缀", dup["name"], "docs-2")
+eq("原卷仍在", mgr.names(), ["docs", "docs-2"])
+
+mgr.rename("docs-2", "docs2")
+eq("重命名成功", mgr.names(), ["docs", "docs2"])
+try:
+    mgr.rename("docs2", "docs")
+    check("重命名撞名拒绝", False)
+except ValueError:
+    check("重命名撞名拒绝", True)
+try:
+    mgr.rename("docs2", "中文")
+    check("重命名非法字符拒绝", False)
+except ValueError:
+    check("重命名非法字符拒绝", True)
+try:
+    mgr.rename("missing", "x")
+    check("重命名缺失卷拒绝", False)
+except KeyError:
+    check("重命名缺失卷拒绝", True)
+
+ok = json.loads(mgr.add_json("imgs", str(tree)))
+eq("add_json 是合法 JSON", ok.get("name"), "imgs")
+eq("add_json 默认只读", ok.get("mode"), "ro")
+err = json.loads(mgr.add_json("中文", str(tree)))
+eq("add_json 错误也是 JSON", err.get("ok"), False)
+check("add_json 错误带提示", "英文" in err.get("error", ""), err)
+mgr.remove("docs"); mgr.remove("docs2"); mgr.remove("imgs")
 
 print("\n[5] 门控：ctx.mount 需要 storage")
 log = loader.ExtLog(root / "logs", "mount-test")

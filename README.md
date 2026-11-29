@@ -75,6 +75,8 @@ python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 /
 python3.10 tests/test_b6.py          # 138 项：设置 / 开关 / 内核参数 / 创建 / 编辑器 / 备份 / 关于
 python3.10 tests/test_b7.py          # 72 项：看门狗 / stopped / 缓存口径 / 启动接线
 python3.10 tests/test_repo.py        # 55 项：仓库配置 / 线路 / 清单 / 按需下载 / 更新
+python3.10 tests/test_mount.py       # 52 项：挂载卷 / 路径防线 / 卷名约束 / 重命名
+python3.10 tests/test_theme.py       # 30 项：主题包加载与桌面样式
 ```
 
 测试直接驱动 `server.dispatch`，不需要 Android 环境，失败时返回非 0。
@@ -128,7 +130,7 @@ docs/
   THEMES.md                            桌面主题包规范：外挂样式、覆盖契约、示例
   TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
-tests/                                 沙箱端到端测试（554 项）与扩展夹具
+tests/                                 沙箱端到端测试（572 项）与扩展夹具
 tools/dev_server.py                    电脑上直接跑内核
 .github/workflows/release.yml          CI：测试 → 构建 → 发 Release
 ci/debug.keystore                      固定的 debug 签名（公开，保证覆盖安装）

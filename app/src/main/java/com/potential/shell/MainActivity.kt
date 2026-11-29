@@ -1079,8 +1079,10 @@ class MainActivity : AppCompatActivity() {
 
                 val py = Python.getInstance()
                 val suggested = MountBridge.suggestName(uri.toString())
+                // add_json 返回 JSON 字符串；直接 toString() 会拿到 Python repr，
+                // 拼进 evaluateJavascript 就是语法错误。
                 py.getModule("shell.mount").callAttr("get")
-                    .callAttr("add", suggested, uri.toString(), "rw")
+                    .callAttr("add_json", suggested, uri.toString(), "ro")
                     .toString()
             } catch (t: Throwable) {
                 Log.e(TAG, "grant mount failed", t)
