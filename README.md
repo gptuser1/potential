@@ -71,9 +71,14 @@ python3.10 tests/test_b5.py     # 56 项：桌面布局 / 图标 / 卡片 / 深�
 
 ### 安装
 
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+两种来源：
+
+- **GitHub Release（推荐，不用配环境）**：打开
+  [ci-latest](https://github.com/gptuser1/potential/releases/tag/ci-latest) 下载
+  `potential-debug.apk`；也可以到 Actions → `Build APK` → Run workflow 自己构建一次。
+- **本地构建**：`adb install -r app/build/outputs/apk/debug/app-debug.apk`。
+
+CI 与本地构建共用 `ci/debug.keystore` 签名，可以直接覆盖安装，数据不丢。
 
 首次启动会自动把内置示例（单位换算 / 计数器 / 能力实验室 / 脉冲）复制到
 `Android/data/com.potential.shell/files/plugins/`。
@@ -94,11 +99,12 @@ app/
 docs/
   SPEC.md                              需求规格（v0.10，唯一事实来源）
   TASKS.md                             任务拆分与落地记录
-  DESIGN-T1.md                         技术选型验证（版本三角）
   PROGRESS.md                          进度台账、已知问题、下一步
   screenshots/                         B5 真机截图
 tests/                                 沙箱端到端测试（208 项）
 tools/dev_server.py                    电脑上直接跑内核
+.github/workflows/release.yml          CI：测试 → 构建 → 发 Release
+ci/debug.keystore                      固定的 debug 签名（公开，保证覆盖安装）
 ```
 
 ## 文档
@@ -109,14 +115,14 @@ tools/dev_server.py                    电脑上直接跑内核
 | [docs/PROGRESS.md](docs/PROGRESS.md) | 做到哪了、验过什么、还欠什么 |
 | [docs/SPEC.md](docs/SPEC.md) | 要做什么、边界在哪（FR / NFR / TC） |
 | [docs/TASKS.md](docs/TASKS.md) | 怎么拆的、每批的验收动作与落地记录 |
-| [docs/DESIGN-T1.md](docs/DESIGN-T1.md) | 为什么是这套版本组合，踩过哪些坑 |
 
 ## 协作约定
 
 - **main 必须可构建**。功能走 `feat/<topic>` 分支，PR 合并；`main` 不接收构建不过的提交。
 - **commit 信息用英文**，格式 `type: subject`（`feat` / `fix` / `docs` / `chore` / `refactor` / `test`），
   一行说清做了什么，正文可选。
-- **不提交** APK、`local.properties`、`.gradle/`、`__pycache__`、签名文件，已在 `.gitignore` 里。
+- **不提交** APK、`local.properties`、`.gradle/`、`__pycache__`、发布签名；`ci/debug.keystore`
+  是公开的 debug key，只用于让 CI 产物能覆盖安装，属于例外。
 - **改行为先改 SPEC**：新增或修改 FR 时同步更新 `docs/SPEC.md` 与修订记录；实现细节写进
   `docs/TASKS.md` 对应批次的「落地情况」。
 - **版本号**：每次交付 APK 时 `versionCode + 1`，`versionName` 与 `KERNEL_VERSION` 保持一致。

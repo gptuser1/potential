@@ -87,6 +87,22 @@ pyenv install 3.10.9
 - 首次安装需允许「未知来源」；国产 ROM 还需给 App 开「自启动 / 后台运行」权限，
   否则定时任务在息屏后被冻结（B7 会接 WorkManager，见 TASKS）。
 
+### 2.4 选型备注
+
+原 `DESIGN-T1.md` 是 B1 阶段的验证方案，里面的代码骨架已被实现取代，验证完成后删除。
+三条仍然成立的结论留在这里：
+
+- **View 体系，不用 Compose**：界面主体是 WebView，Compose 与 WebView 的互操作、
+  多 WebView 的返回栈管理都更麻烦；View 体系下 `addView` / `removeView` 足够。
+- **标准库 `http.server`，不用 aiohttp**：本机单用户、并发个位数，加异步框架只增加打包
+  体积与生命周期负担。真要换，`server.dispatch` 是唯一入口，替换面很小。
+- **单 Activity**：扩展页面都是 WebView，不需要多 Activity；返回栈在 `MainActivity` 里
+  自己管，Activity 重建用 `saveState/restoreState`。
+
+将来若要升版本三角（例如 compileSdk 36），顺序是：先升 AGP + Gradle（Kotlin 与 Chaquopy
+不动），再升 Kotlin，最后升 Chaquopy。报错里出现 `chaquo` 且提到 AGP 版本时才考虑降
+Chaquopy；出现 Kotlin 元数据不兼容时降 Kotlin。
+
 ---
 
 ## 3. 从零跑起来
@@ -143,6 +159,19 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 30 秒自检：桌面 4 个图标 → 打开「计数器」→ 返回 → 长按「脉冲」选「发一次」→
 回「计数器」数字 +1。这条链路同时验证了加载、总线、共享存储、页面栈与 `__onShow`。
+
+### 3.5 在 GitHub Actions 上构建（推荐）
+
+本地什么都不用配：
+
+- **手动触发**：Actions → `Build APK` → Run workflow。tag 留空会更新固定的
+  `ci-latest` Release，下载地址始终是
+  <https://github.com/gptuser1/potential/releases/tag/ci-latest>。
+- **打 tag**：`git tag v0.6.0 && git push origin v0.6.0`，生成同名 Release。
+
+每次先跑 208 项测试再构建，APK 与 `.sha256` 同时出现在 Release 和 run 页面的 Artifacts。
+CI 使用仓库里的 `ci/debug.keystore` 签名，与早期本地构建同签名，可以直接覆盖安装；
+这是公开的 debug key，只服务于自用安装，B8 的正式签名另行配置。
 
 ---
 
