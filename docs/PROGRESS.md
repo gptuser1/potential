@@ -1,6 +1,6 @@
 # 进度台账
 
-> 快照：2026-11-29 · 版本 **0.7.1**（versionCode 10）· 内核 `KERNEL_VERSION = 0.7.1`
+> 快照：2026-11-29 · 版本 **0.7.2**（versionCode 11）· 内核 `KERNEL_VERSION = 0.7.2`
 >
 > 这份文档记录「做到哪、验过什么、还欠什么」。需求以 `SPEC.md` 为准，任务拆分以
 > `TASKS.md` 为准；两者与本文冲突时，先改前两者，再回来更新这里。
@@ -196,6 +196,9 @@
   安装后桌面出现图标、远端页面可打开；服务端日志只请求了 index 与所选扩展的 4 个文件。
 - 默认仓库 `gptuser1/potential-extensions` 已发布 `index.json` 与 `remote-demo`（4 个文件，约 3.9 KB）。
   沙箱直跑 `repo.refresh()` 命中的是 `ghfast.top` 镜像，`repo.install()` 安装后路由、页面与 SVG 图标均正常。
+- 0.7.2 修复：刷新失败时不再把 `{ok:false}` 当成清单使用，面板显示具体错误
+  （`host: 原因`），不会再出现 `Cannot read properties of undefined (reading 'url')`；
+  候选源补 jsDelivr 三个 CDN 域名，并记住本次成功的源供后续文件复用。
 
 ---
 
@@ -203,8 +206,8 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | 0.7.1，versionCode 10 |
-| 内核版本 | `loader.KERNEL_VERSION = "0.7.1"` |
+| 版本 | 0.7.2，versionCode 11 |
+| 内核版本 | `loader.KERNEL_VERSION = "0.7.2"` |
 | debug APK | 约 15 MB（`app/build/outputs/apk/debug/app-debug.apk`） |
 | 内置扩展 | convert / counter / lab / pulse，均 1.0.0 |
 | Python 依赖 | requests 2.34.2、pillow 11.0.0（构建时解析，未锁版本） |
@@ -213,7 +216,7 @@
 | 下载 | <https://github.com/gptuser1/potential/releases/tag/ci-latest> |
 
 APK 与构建目录不入库；需要时按 `HANDOFF.md` §3 重建。版本历史未逐批打 tag，
-0.6.0 是 B6 交付时的版本号，0.7.0 是 B7，0.7.1 是远端扩展仓库。
+0.6.0 是 B6 交付时的版本号，0.7.0 是 B7，0.7.1 是远端扩展仓库，0.7.2 修复刷新失败时的前端报错并补 jsDelivr 镜像。
 
 ---
 

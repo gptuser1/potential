@@ -1,6 +1,6 @@
 # Potential 扩展开发指南
 
-适用版本：**0.7.1**（内核 `KERNEL_VERSION = 0.7.1`）
+适用版本：**0.7.2**（内核 `KERNEL_VERSION = 0.7.2`）
 
 Potential 是一个 Android 上的可编程应用容器。一个扩展就是一个目录：
 
@@ -1017,7 +1017,7 @@ https://raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>
 ```
 
 App 依次尝试自定义镜像和内置镜像（ghfast.top、ghproxy.cn、gh-proxy.com、
-gh-proxy.org、ghproxy.net），最后直连。自定义镜像可以是：
+jsDelivr、gh-proxy.org、ghproxy.net），最后直连。自定义镜像可以是：
 
 - 前缀：`https://ghproxy.net/`，最终地址是「前缀 + 原始 URL」；
 - 模板：`https://example.com/?url={url}`，`{url}` 会被替换成原始 URL。

@@ -1444,6 +1444,9 @@ async function openRepo(){
   $('#repoBody').innerHTML = '<div class="snote">正在读取仓库配置…</div>';
   try{
     RP.state = await api('/api/repo');
+    if(!RP.state || !RP.state.ok || !RP.state.config){
+      throw new Error((RP.state && RP.state.error) || '仓库状态不完整');
+    }
     repoRender();
     if(!RP.state.cache.ready) repoRefresh(null, true);
   }catch(e){
@@ -1456,6 +1459,11 @@ function closeRepo(){ $('#repo').classList.remove('on'); }
 
 function repoRender(){
   if(!RP.state) return;
+  if(!RP.state.config){
+    $('#repoBody').innerHTML =
+      '<div class="snote">仓库状态不完整，请关闭后重新打开。</div>';
+    return;
+  }
   const st = RP.state;
   const cfg = st.config;
   const idx = st.cache.index;
@@ -1540,6 +1548,9 @@ async function repoSave(btn){
   if(msg) msg.textContent = '保存中…';
   try{
     RP.state = await post('/api/repo/config', {url, branch, mirror});
+    if(!RP.state || !RP.state.ok || !RP.state.config){
+      throw new Error((RP.state && RP.state.error) || '保存失败');
+    }
     repoRender();
     toast('仓库配置已保存', 1800);
     await repoRefresh();
@@ -1559,7 +1570,10 @@ async function repoRefresh(btn, quiet){
   if(msg) msg.textContent = '正在通过镜像拉取清单…';
   try{
     const d = await post('/api/repo/refresh', {});
-    if(RP.state){
+    if(!d || !d.ok || !d.config || !d.index){
+      throw new Error((d && d.error) || '清单响应不完整');
+    }
+    if(RP.state && RP.state.config){
       RP.state = {
         ...RP.state,
         config: d.config,
@@ -1588,6 +1602,9 @@ async function repoInstall(id, btn){
   btn.textContent = '获取中…';
   try{
     const d = await post('/api/repo/install', {id});
+    if(!d || !d.ok){
+      throw new Error((d && d.error) || '安装失败');
+    }
     DATA = {...DATA, ...d};
     render();
     toast(d.message || `已获取 ${id}`, 3000);

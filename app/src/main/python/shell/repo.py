@@ -45,6 +45,13 @@ MIRRORS = (
     "https://ghproxy.net/",
 )
 
+# jsDelivr 直接按 owner/repo@branch 取文件，不套 raw URL，单独拼候选。
+JSDELIVR = (
+    "cdn.jsdelivr.net",
+    "fastly.jsdelivr.net",
+    "gcore.jsdelivr.net",
+)
+
 _lock = threading.RLock()
 _op_lock = threading.RLock()
 _path = None
@@ -52,7 +59,7 @@ _cache_path = None
 _log = None
 _cfg = {"url": DEFAULT_REPO, "branch": DEFAULT_BRANCH, "mirror": ""}
 _cache = None
-_active_prefix = None
+_active = None
 _session = requests.Session()
 _session.headers.update({"User-Agent": UA})
 
@@ -201,7 +208,7 @@ def state() -> dict:
 
 
 def set_config(url=None, branch=None, mirror=None) -> dict:
-    global _cfg, _cache, _active_prefix
+    global _cfg, _cache, _active
     with _lock:
         cfg = dict(_cfg)
         if url is not None:
@@ -215,7 +222,7 @@ def set_config(url=None, branch=None, mirror=None) -> dict:
         _persist()
         if changed:
             _cache = None
-            _active_prefix = None
+            _active = None
             _remove(_cache_path)
     return state()
 
@@ -288,6 +295,19 @@ def _apply_mirror(mirror: str, raw: str) -> str:
     return mirror.rstrip("/") + "/" + raw
 
 
+def _jsdelivr_urls(raw: str) -> list:
+    cfg = get_config()
+    gh = _github_parts(cfg["url"])
+    base = _raw_base()
+    if not gh or not raw.startswith(base):
+        return []
+    rel = raw[len(base):]
+    return [
+        f"https://{host}/gh/{gh[0]}/{gh[1]}@{cfg['branch']}/{rel}"
+        for host in JSDELIVR
+    ]
+
+
 def _candidates(raw: str) -> list:
     cfg = get_config()
     if not _github_parts(cfg["url"]):
@@ -296,38 +316,61 @@ def _candidates(raw: str) -> list:
     out = []
     if cfg["mirror"]:
         out.append(_apply_mirror(cfg["mirror"], raw))
-    out.extend(m + raw for m in MIRRORS)
+    # 前三个 gh 前缀镜像通常最快，jsDelivr 放在它们后面兜底。
+    out.extend(m + raw for m in MIRRORS[:3])
+    out.extend(_jsdelivr_urls(raw))
+    out.extend(m + raw for m in MIRRORS[3:])
     out.append(raw)
 
     seen = []
     for u in out:
         if u not in seen:
             seen.append(u)
-    if _active_prefix:
-        head = [u for u in seen if u.startswith(_active_prefix)]
-        tail = [u for u in seen if not u.startswith(_active_prefix)]
-        seen = head + tail
+    if _active:
+        kind, value = _active
+        head = []
+        if kind == "prefix":
+            head = [u for u in seen if u.startswith(value)]
+        else:
+            base = _raw_base()
+            if raw.startswith(base):
+                hot = value + raw[len(base):]
+                head = [hot] if hot in seen else []
+        seen = head + [u for u in seen if u not in head]
     return seen
 
 
+def _remember(used: str, raw: str) -> None:
+    """记住这次成功的完整地址前缀，后续文件直接从同一个源取。"""
+    global _active
+    base = _raw_base()
+    if not raw.startswith(base):
+        return
+    rel = raw[len(base):]
+    if used.endswith("/" + rel):
+        _active = ("base", used[: -len(rel)])
+
+
 def _fetch(raw: str, limit: int, timeout) -> tuple:
-    first = None
-    tried = 0
+    errors = []
     for url in _candidates(raw):
-        tried += 1
         try:
             data = _download(url, limit, timeout)
-            global _active_prefix
-            if url.endswith(raw) and url != raw:
-                _active_prefix = url[: -len(raw)]
+            _remember(url, raw)
             return data, url
         except RepoError as e:
-            if first is None:
-                first = e
+            errors.append((url, e))
             if _log:
                 _log.warn(f"仓库源失败 {url}: {e}")
-    msg = str(first) if first else "没有可用的下载源"
-    raise RepoError(f"下载失败（已尝试 {tried} 个源）：{msg}")
+
+    parts = []
+    for url, e in errors[:4]:
+        host = urlparse(url).hostname or url
+        parts.append(f"{host}: {e}")
+    if len(errors) > 4:
+        parts.append(f"另 {len(errors) - 4} 个源失败")
+    detail = "；".join(parts) or "没有可用的下载源"
+    raise RepoError(f"下载失败（已尝试 {len(errors)} 个源）：{detail}")
 
 
 def _download(url: str, limit: int, timeout) -> bytes:
