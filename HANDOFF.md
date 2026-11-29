@@ -1,0 +1,353 @@
+# 交接文档
+
+> **一句话**：壳、运行时、能力面、通信、桌面都已经跑通并在真机验证，当前版本 **0.5.0
+> （versionCode 7）**；下一批是 **B6 管理与投放**（全局开关、备份恢复、新建扩展、最小编辑器）。
+>
+> 最后更新：2026-11-29 · 对应规格 `docs/SPEC.md` v0.10 · 任务表 `docs/TASKS.md`
+
+---
+
+## 1. 现在的状态
+
+### 1.1 能用什么
+
+| 能力 | 状态 | 入口 |
+|---|---|---|
+| 内嵌 CPython 运行时 + 本地 HTTP | 可用 | 内核 `127.0.0.1:31000`，冲突顺延至 31009 |
+| 扩展导入 zip / 热重载 / 停止 / 日志 | 可用 | 主页右上角菜单、扩展卡片 |
+| 能力面 kv / fs / db / http / notify / task / port / route | 可用 | `ctx.*`，见 SPEC §4 FR-5 |
+| 总线 / 服务 / 共享存储 | 可用 | `ctx.bus` / `ctx.service` / `ctx.store`，主页「拓扑」 |
+| 存储统计与清理（缓存 / 数据 / 残留 / 日志 / 备份） | 可用 | 主页「存储」 |
+| 桌面宫格 / 图标 / 拖动排序 / 快捷方式 / 卡片 / 多 WebView 返回栈 | 可用 | 桌面本体 |
+| 全局开关 / 备份恢复 / 新建扩展 / App 内编辑器 | **未做** | B6 |
+| 看门狗 / 运行时重启 / WebView 缓存清理 | **未做** | B7 |
+| release 签名 / 安装说明 / 首启引导 | **未做** | B8 |
+
+### 1.2 验证到哪一步
+
+- **真机**：B1–B5 每一批都由用户在 arm64 Android 真机上装 APK 验证通过。
+- **沙箱**：`tests/` 下 208 项端到端断言全过（B3.5 67 / B4 85 / B5 56），
+  跑法见 §3.3。测试直接驱动 `server.dispatch`，不需要起 Android。
+- **打包产物**：从 APK 里解出 `.pyc` 用 CPython 3.10.9 复跑同一套测试，结果一致。
+- **前端**：Chromium 实测长按、拖动、移除恢复、跨扩展跳转，无 JS 报错。
+
+逐批明细与截图见 [`docs/PROGRESS.md`](docs/PROGRESS.md)。
+
+---
+
+## 2. 环境依赖
+
+### 2.1 构建机（沙箱实测版本）
+
+| 组件 | 版本 | 说明 |
+|---|---|---|
+| OS | Ubuntu 22.04 x86_64 | 只影响构建，不影响 APK |
+| JDK | OpenJDK **17.0.21.1**（Microsoft build） | AGP 8.5.2 要求 17；任意 17.x 均可 |
+| Gradle | **8.7** | wrapper 固定，`gradle/wrapper/gradle-wrapper.properties` |
+| Android Gradle Plugin | **8.5.2** | `build.gradle.kts`（根） |
+| Kotlin | **1.9.24** | 同上 |
+| Chaquopy | **17.2.0** | Python 插件；自带 CPython 3.10 |
+| compileSdk / targetSdk | **34** | |
+| minSdk | **26**（Android 8.0） | |
+| Build-Tools | **34.0.0** | `aapt2` / `d8` 用 |
+| Android SDK 路径 | `/opt/android-sdk` | 只写在本地 `local.properties`，不入库 |
+| 构建期 CPython | **3.10.9**（pyenv） | Chaquopy 用它解析 pip wheel，见 §2.2 |
+| APK 内 CPython | **3.10** | Chaquopy 17.2.0 内置 |
+| Python 依赖 | requests **2.34.2**、pillow **11.0.0** | 本次构建实际解析版本；未锁死，见 §7 |
+| ABI | **arm64-v8a** | `abiFilters`，模拟器 x86 装不上 |
+
+### 2.2 构建期 Python 为什么必须是 3.10
+
+Chaquopy 在构建时调用本机 CPython 执行 pip，**minor 版本必须与打包进 APK 的解释器一致**。
+3.11 解析出来的 wheel 可能是 `cp311`，装进 3.10 的解释器直接失败。
+
+解析顺序（`app/build.gradle.kts`）：
+
+```kotlin
+System.getenv("BUILD_PYTHON")
+  ?: 依次尝试 /usr/bin/python3.10、/usr/local/bin/python3.10、
+     /opt/homebrew/bin/python3.10、/root/.pyenv/versions/3.10.9/bin/python3.10
+  ?: 交给 Chaquopy 用 PATH 里的 python3.10
+```
+
+没有 3.10 时最省事的装法：
+
+```bash
+# macOS
+brew install python@3.10
+# Ubuntu（deadsnakes）
+sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt install python3.10 python3.10-venv
+# 或者 pyenv
+pyenv install 3.10.9
+```
+
+### 2.3 设备
+
+- Android 8.0+，**arm64-v8a**。
+- 首次安装需允许「未知来源」；国产 ROM 还需给 App 开「自启动 / 后台运行」权限，
+  否则定时任务在息屏后被冻结（B7 会接 WorkManager，见 TASKS）。
+
+---
+
+## 3. 从零跑起来
+
+### 3.1 构建
+
+```bash
+git clone https://github.com/gptuser1/potential.git
+cd potential
+
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties   # 或 export ANDROID_HOME
+export BUILD_PYTHON=/usr/bin/python3.10                 # 按实际路径
+
+./gradlew assembleDebug
+# app/build/outputs/apk/debug/app-debug.apk
+```
+
+首次构建会下载 Gradle 8.7、AGP、Chaquopy 与两个 pip wheel，约 3–8 分钟；
+之后走缓存约 10 秒。构建失败先看 §9。
+
+### 3.2 不装 APK，在电脑上看界面
+
+```bash
+python3.10 tools/dev_server.py
+# http://127.0.0.1:31000/
+```
+
+脚本把 `app/src/main/assets/builtin` 复制到临时目录，起同一套 Python 内核。
+改 `views.py` 或扩展的 `web/index.html` 后刷新浏览器即可，**前端调试不用碰 Android**。
+
+固定目录、保留数据：
+
+```bash
+python3.10 tools/dev_server.py --plugins ./plugins --data ./data
+```
+
+### 3.3 回归测试
+
+```bash
+python3.10 tests/test_b35.py    # 67 项：存储统计与清理
+python3.10 tests/test_b4.py     # 85 项：Store / Bus / Service / 拓扑
+python3.10 tests/test_b5.py     # 56 项：桌面布局 / 图标 / 卡片 / 深链 / 删除
+```
+
+三个脚本都返回非 0 表示失败；用 `SRC=` / `ASSETS=` 可以指向解包后的 APK 验证 `.pyc`。
+
+### 3.4 装到真机
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+覆盖安装保留 `files/` 与 `plugins/`；**卸载会清掉全部数据**（备份在 B6 才做）。
+
+30 秒自检：桌面 4 个图标 → 打开「计数器」→ 返回 → 长按「脉冲」选「发一次」→
+回「计数器」数字 +1。这条链路同时验证了加载、总线、共享存储、页面栈与 `__onShow`。
+
+---
+
+## 4. 代码地图
+
+### 4.1 分层
+
+```
+Kotlin 壳（app/src/main/java/com/potential/shell/）
+  MainActivity.kt   629 行  桌面 + 每扩展一个 WebView、返回栈、JS 桥、重建恢复
+  PyRuntime.kt      140 行  Chaquopy 启动、取内核端口、生命周期
+  Notifier.kt       102 行  通知渠道、点击跳转 potential://ext/<id>
+  ShellApp.kt        15 行  进程级初始化
+
+Python 内核（app/src/main/python/）
+  bootstrap.py             HTTP 入口：start(plugins_dir, data_dir, port)
+  shell/server.py   573 行 路由分发 / 静态资源 / API
+  shell/loader.py   483 行 扫描、加载、热重载、停止、惰性加载、状态
+  shell/views.py   1149 行 所有 HTML + CSS + JS（含桌面、管理、存储、拓扑）
+  shell/ctx.py      220 行 扩展看到的 ctx，权限门控
+  shell/manifest.py 219 行 清单解析与静态校验（7 类错误）
+  shell/storage.py  333 行 占用统计与六种清理
+  shell/importer.py 247 行 zip 导入 / 备份 / 回滚支撑
+  shell/sched.py    383 行 定时任务（cron / interval / at）
+  shell/bus.py      281 行 事件总线（单派发线程）
+  shell/service.py  275 行 服务注册与同步调用
+  shell/store.py    263 行 跨扩展 KV（SQLite WAL）
+  shell/fs.py       206 行 私有文件系统（越界拦截）
+  shell/routes.py   172 行 扩展路由表
+  shell/ports.py    157 行 端口池与 bind 审计
+  shell/kv.py       153 行 单扩展 KV（JSON 原子写）
+  shell/desktop.py  140 行 桌面布局持久化
+  shell/db.py       138 行 SQLite 薄封装
+  shell/logs.py     121 行 每扩展日志文件
+  shell/httpclient.py 110 行 requests 封装
+  shell/registry.py  50 行 撤销栈
+  shell/platform/           base / sandbox / android 三实现
+
+内置扩展（app/src/main/assets/builtin/）
+  convert  单位换算：无权限、快捷方式 ?cat=N、icon.png
+  counter  计数器：bus + store + service，桌面卡片
+  pulse    脉冲：发 demo.tick、提供 pulse.info、卡片、快捷方式 ?fire=1
+  lab      能力实验室：逐项验证 B3 九项能力
+```
+
+### 4.2 一次请求怎么走
+
+**打开扩展页面** `GET /ext/convert/?cat=0`
+
+```
+bootstrap._Handler.do_GET
+  → server.dispatch
+    → _ext → kernel.ensure_loaded("convert")   未加载则 import main 并 setup(ctx)
+      → _static → _locate(ext, "web/index.html") → _serve  读文件、加 no-store
+```
+
+**调扩展 API** `POST /ext/pulse/api/fire`
+
+```
+_ext → _ext_api → ext.ctx.route.match(method, path)
+  → routes.call(handler, params, query, headers, body, ...)
+```
+
+**宿主 API** `POST /api/exts/convert/load`
+
+```
+_api → loader.kernel().load("convert")
+  → 清 __pycache__ → import <id>.main → setup(ctx) → 注册 route/task/port
+```
+
+**桌面首屏**：`MainActivity` 加载 `/` → `views.shell_page()` 把
+`window.__BOOT__`（exts / stats / desktop / kernel）内嵌进 HTML，首屏不等 XHR。
+
+### 4.3 数据落点（真机）
+
+| 内容 | 路径 |
+|---|---|
+| 扩展代码 | `/sdcard/Android/data/com.potential.shell/files/plugins/<id>/` |
+| 扩展数据 | `/data/data/com.potential.shell/files/extdata/<id>/`（`kv.json`、`data.sqlite3`、`files/`、`cache/`） |
+| 日志 | `files/logs/<id>.log`，内核 `_kernel.log`，单文件 256 KB 截半 |
+| 导入临时 | `files/tmp/`，启动清空 |
+| 导入备份 | `plugins/.backup/<id>/<ts>/`，每扩展留 10 份 |
+| 共享存储 | `files/store.db` |
+| 桌面布局 | `files/desktop.json` |
+| 运行集合 | `files/state.json`（重启恢复上次运行的扩展） |
+
+---
+
+## 5. 不要踩的坑
+
+按踩到的顺序排，每条都对应过一次真实故障。
+
+1. **扩展 id 不能和 site-packages 里的模块同名**。`plugins/` 是 append 到 `sys.path` 末尾，
+   但 `import counter` 仍可能命中三方库。`loader._ensure_package()` 已把 `<id>` 钉成
+   `__path__` 指向扩展目录的合成包（TC-13）。**加新依赖时留意同名**。
+2. **热重载必须删 `__pycache__`**。mtime + size 相同会命中旧 pyc，表现为「改了没生效」。
+   `loader` 已做；手写脚本时别绕过。
+3. **`sys.path` 用 append，不要 insert**。用户在 `plugins/` 丢一个 `json.py` 就能让内核崩。
+4. **静态资源黑名单**：`data/`、`__pycache__`、`.backup`、`.git`、`*.py/pyc` 一律不对外。
+   所有扩展页共享同一 origin，前端隔离靠不住（FR-3.6）。
+5. **页面跳转走 `Shell.open(id, path)`**，不要 `location.href`。JS 导航不一定进
+   `shouldOverrideUrlLoading`，漏过去就变成 A 的 WebView 里加载 B（TC-14）。
+6. **桌面常驻不重载**。从扩展返回不会触发 `pageshow`，宿主切回时显式调
+   `window.__onShow()` 刷新卡片和状态（TC-16）。
+7. **数据与代码分离**：代码在 `plugins/<id>/`，数据在 `extdata/<id>/`。重新导入 zip
+   不得碰数据；导出扩展也不该把数据带出去。
+8. **清数据前先 `unload`**。SQLite 连接握着已删除的 inode，会继续写进「不存在的文件」。
+   `storage.clear_data` 已强制要求先卸载。
+9. **`ctx.close()` 只关真实存在的对象**。用 `getattr(self, "http")` 会在未声明 `net` 时
+   拿到 `Denied` 并抛 `PermissionError`，卸载中断。现在遍历 `self.__dict__`。
+10. **store 的写权限按 `<id>.` 前缀**。越界抛 `PermissionError`；删除别人的键同理。
+11. **端口**：内核 31000–31009（冲突顺延），扩展池 31001–31999，由 `ctx.port` 分配并审计。
+12. **卡片只对 running 扩展求值**。桌面不该为了显示一行数字把所有扩展拉起来；
+    未运行的返回 `state` 占位。
+13. **深链先按扩展根找，再试 `web/<path>`**。老写法带 `web/` 前缀也要能用（TC-15）。
+
+---
+
+## 6. 下一步：B6 管理与投放
+
+任务定义在 `docs/TASKS.md` §B6。现状、落点与建议顺序：
+
+| 顺序 | 任务 | 已有基础 | 要补什么 | 主要落点 |
+|---|---|---|---|---|
+| 1 | **T6.1 扩展管理页** | 列表、状态、权限、体积、启停、卸载、日志都已存在，但散在主页与存储页 | 收拢成独立「管理」页；补权限展示、体积排序、启用/禁用（未运行的保留在桌面灰色） | `views.py`、`server.py` |
+| 2 | **T6.2 全局开关** | 无 | `files/settings.json` + `GET/POST /api/settings`；关闭后桌面只留内核入口（管理/存储/设置），扩展不自动恢复 | `loader.py`、`desktop.py`、`server.py`、`views.py` |
+| 3 | **T6.5 新建扩展** | `importer.py` 已有 zip 安装与校验 | 生成 `manifest.json` + `main.py` + `web/index.html` 模板；id 校验复用 `manifest.ID_RE`；写完自动扫描 | `importer.py`、`server.py`、`views.py` |
+| 4 | **T6.6 最小编辑器** | 备份目录与 `importer` 的备份逻辑已有 | 读写 `plugins/<id>/main.py`、`manifest.json`；保存前备份到 `.backup/<id>/<ts>/`；保存后 `reload`；列出备份可回滚；**限制体积与路径** | `importer.py`、`server.py`、`views.py` |
+| 5 | **T6.4 全量备份 / 恢复** | `storage` 有六类统计 | 打包 `plugins/`（去 `.backup`）+ `extdata/` + `desktop.json` + `store.db`；恢复前停全部扩展、校验 manifest、防 zip slip；恢复后重建布局 | 新模块 `shell/backup.py`、`server.py`、`views.py` |
+
+**为什么这个顺序**：T6.1 是其余四项的入口，先把已有能力收拢，后面加按钮才有地方放；
+T6.2 只动设置与桌面过滤，独立且能立刻兜底；T6.5 / T6.6 共用「写文件 + 备份 + 重载」，
+一起做省一次返工；T6.4 放最后，因为它要等前四项把目录与设置项定下来，否则备份格式会反复改。
+
+**每项的验收动作**（沿用 SPEC 的 TC）：
+
+- T6.1：关掉一个扩展 → 桌面图标变灰、点开提示未加载；再启用 → 恢复。
+- T6.2：全局关闭 → 桌面只剩内核入口，重启 App 仍关闭；再打开 → 扩展按 `state.json` 恢复。
+- T6.5：新建 `demo` → 桌面出现图标 → 打开是模板页 → 改标题重载生效。
+- T6.6：改坏 `main.py` → 保存后标红 → 回滚到上一版 → 恢复正常。
+- T6.4：备份 → 卸载重装 → 恢复 → 桌面布局、扩展数据、共享存储都在。
+
+B7 / B8 的定义见 `docs/TASKS.md`，暂不动。
+
+---
+
+## 7. 已知问题与技术债
+
+| 项 | 影响 | 建议 |
+|---|---|---|
+| pip 依赖未锁版本 | 换机器重建可能拉到新版本（本次是 requests 2.34.2 / pillow 11.0.0） | 在 `chaquopy.pip` 里写 `install("requests==2.34.2")`，或提交 `requirements.txt` |
+| 没有 CI | 合并前只能本地跑 `tests/` | 加 GitHub Actions：`./gradlew assembleDebug` + 三个测试（需装 3.10 与 SDK） |
+| 测试是脚本不是 pytest | 断言信息够用，但没有 fixture / 覆盖率 | 保持现状即可，别为了形式重写；新增模块按同样风格加 `tests/test_*.py` |
+| 后台任务只在进程内 | 进程被杀后错过的不补跑，息屏可能被 ROM 冻结 | B7 接 WorkManager，仅日级任务 |
+| WebView 缓存未清 | 偶发「改了没生效」 | B7 的 T7.3 / T7.4 |
+| 只有 arm64 | x86 模拟器装不上 | 自用足够；要模拟器时临时加 `x86_64` |
+| 中文硬编码 | 无法切语言 | 自用不做 i18n；若要做，先抽 `views.py` 里的文案 |
+| 无 release 签名 | 现在只有 debug APK | B8：自签 keystore，密钥不进仓库 |
+| 卸载即丢数据 | 换机/重装无法迁移 | B6 的 T6.4 解决 |
+
+---
+
+## 8. 协作约定
+
+- **分支**：`main` 始终可构建；功能用 `feat/b6-admin` 这类分支，PR 合并。
+- **commit**：英文，`type: subject`，type 取 `feat` / `fix` / `docs` / `chore` / `refactor` / `test`。
+  例：
+  ```
+  feat: add global extension switch
+  fix: unload extensions before restoring a backup
+  docs: record B6 verification steps
+  ```
+- **提交前**：
+  1. `./gradlew assembleDebug` 过；
+  2. `python3.10 tests/test_b35.py && python3.10 tests/test_b4.py && python3.10 tests/test_b5.py` 全过；
+  3. 前端改动跑 `tools/dev_server.py` 手点一遍；
+  4. 行为有变就更新 `docs/SPEC.md` 修订记录与 `docs/TASKS.md` 对应批次的「落地情况」。
+- **版本号**：交付 APK 时 `versionCode + 1`，`versionName` 与 `loader.KERNEL_VERSION` 同步。
+- **不要提交**：APK、`local.properties`、`.gradle/`、`__pycache__`、keystore（已在 `.gitignore`）。
+
+---
+
+## 9. 排障
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| `Could not find python3.10` / pip 解析失败 | 构建机没有 3.10，或 `BUILD_PYTHON` 指错 | 按 §2.2 安装并导出 `BUILD_PYTHON` |
+| `Could not resolve com.android.tools.build:gradle:8.5.2` | 网络到 `google()` / `mavenCentral()` 不通 | 配代理或镜像；Chaquopy 插件在 Maven Central |
+| `SDK location not found` | 没有 `local.properties` / `ANDROID_HOME` | `echo "sdk.dir=..." > local.properties` |
+| 装 APK 报 `INSTALL_FAILED_NO_MATCHING_ABIS` | 设备/模拟器不是 arm64 | 用真机，或临时加 x86_64 |
+| 打开 App 白屏 | Python 未起、端口被占、模板异常 | 看 `adb logcat | grep -i chaquopy`；再 `tools/dev_server.py` 复现 |
+| 某个扩展红色 / 503 | `setup` 抛异常或清单不合法 | 主页扩展卡片 →「日志」，看 traceback |
+| 扩展改了没生效 | pyc 缓存 / 浏览器缓存 | 点「重载」；仍不行看 `__pycache__` 是否被删 |
+| 端口被占 | 31000–31009 全被占 | 关掉旧进程；dev_server 换 `--port` |
+| 通知不出现 | Android 13+ 未授权 / 渠道被关 | 系统设置里开通知权限 |
+| 覆盖安装后数据没了 | 装成了不同签名 / 卸载过 | 同签名覆盖安装；卸载会清 `files/` |
+
+---
+
+## 10. 接手清单
+
+- [ ] clone 后 `./gradlew assembleDebug` 成功
+- [ ] `python3.10 tools/dev_server.py` 打开首页，`/api/exts` 有 4 个扩展
+- [ ] `tests/` 三个脚本 208 项全过
+- [ ] 装到真机，桌面 4 个图标，完成 §3.4 的 30 秒自检
+- [ ] 读 `docs/SPEC.md` §4（FR-1 至 FR-12）与 §6（技术约束）
+- [ ] 读 `docs/TASKS.md` 的 B5 落地情况与 B6 任务表
+- [ ] 确认 §6 的第一项（T6.1）范围，开分支

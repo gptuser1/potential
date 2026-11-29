@@ -1,0 +1,122 @@
+# Potential
+
+一个自用的 Android **可编程应用容器**。壳是 Kotlin，运行时是内嵌的 CPython（Chaquopy），
+扩展 = 一个目录 = 一个小应用：`manifest.json` + `main.py` + `web/`。装进 `plugins/` 就出现在桌面，
+不需要重新编译 APK。
+
+界面走 WebView + HTML，Python 起本地 HTTP 服务；内核提供 kv / fs / db / http / 通知 / 定时 /
+端口 / 总线 / 服务 / 共享存储，扩展通过 `ctx` 调用。
+
+![桌面](docs/screenshots/b5-home.png)
+
+## 当前状态
+
+| 项 | 值 |
+|---|---|
+| 版本 | **0.5.0**（versionCode 7），内核 `KERNEL_VERSION = 0.5.0` |
+| 进度 | **B1–B5 已完成并在真机验证**；B6 未开始 |
+| 运行环境 | Android 8.0+（minSdk 26），arm64-v8a |
+| 构建产物 | debug APK ≈ 15 MB |
+
+已完成：骨架、扩展导入/热重载/日志、九项能力面、存储管理、总线/服务/共享存储、
+桌面宫格/图标/拖动排序/快捷方式/卡片/多 WebView 返回栈。
+
+未开始：全局开关、全量备份恢复、新建扩展、最小编辑器（B6），看门狗/运行时重启（B7），
+release 签名与安装说明（B8）。详见 [docs/PROGRESS.md](docs/PROGRESS.md)。
+
+## 快速开始
+
+### 只改前端 / Python：在电脑上跑
+
+```bash
+python3.10 tools/dev_server.py          # 需要 CPython 3.10
+# 打开 http://127.0.0.1:31000/
+```
+
+脚本会把 `app/src/main/assets/builtin` 复制到临时目录再启动，退出即丢弃。
+加 `--plugins ./plugins --data ./data` 可以固定目录、保留状态。
+
+### 构建 APK
+
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| JDK | 17 | AGP 8.5.2 要求 |
+| Android SDK | Platform 34 + Build-Tools 34.0.0 | `compileSdk = 34` |
+| Gradle | 8.7 | 由 wrapper 自动下载 |
+| CPython | **3.10.x** | 仅构建期使用；Chaquopy 用它解析 pip wheel |
+| AGP / Kotlin / Chaquopy | 8.5.2 / 1.9.24 / 17.2.0 | 见 `build.gradle.kts` |
+
+```bash
+# local.properties 写 sdk.dir，或设置 ANDROID_HOME
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties
+
+# Chaquopy 需要能找到 python3.10；不在默认路径时显式指定
+export BUILD_PYTHON=/path/to/python3.10
+
+./gradlew assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
+本仓库在沙箱里的实际构建环境与逐项版本，见 [HANDOFF.md](HANDOFF.md#2-环境依赖)。
+
+### 回归测试
+
+```bash
+python3.10 tests/test_b35.py    # 67 项：存储统计与清理
+python3.10 tests/test_b4.py     # 85 项：Store / Bus / Service / 拓扑
+python3.10 tests/test_b5.py     # 56 项：桌面布局 / 图标 / 卡片 / 深链
+```
+
+测试直接驱动 `server.dispatch`，不需要 Android 环境，失败时返回非 0。
+
+### 安装
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+首次启动会自动把内置示例（单位换算 / 计数器 / 能力实验室 / 脉冲）复制到
+`Android/data/com.potential.shell/files/plugins/`。
+
+## 目录结构
+
+```
+app/
+  src/main/java/com/potential/shell/   Kotlin 壳
+    MainActivity.kt                    WebView 栈、返回键、JS 桥、重建恢复
+    PyRuntime.kt                       Chaquopy 启动与内核端口
+    Notifier.kt                        通知渠道、点击跳转
+    ShellApp.kt                        进程级初始化
+  src/main/python/
+    bootstrap.py                       内核启动入口（HTTP server + 各层组装）
+    shell/                             Python 内核
+  src/main/assets/builtin/             四个内置示例扩展
+docs/
+  SPEC.md                              需求规格（v0.10，唯一事实来源）
+  TASKS.md                             任务拆分与落地记录
+  DESIGN-T1.md                         技术选型验证（版本三角）
+  PROGRESS.md                          进度台账、已知问题、下一步
+  screenshots/                         B5 真机截图
+tests/                                 沙箱端到端测试（208 项）
+tools/dev_server.py                    电脑上直接跑内核
+```
+
+## 文档
+
+| 文档 | 什么时候看 |
+|---|---|
+| [HANDOFF.md](HANDOFF.md) | **接手第一份**：环境、构建、代码地图、协作约定 |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | 做到哪了、验过什么、还欠什么 |
+| [docs/SPEC.md](docs/SPEC.md) | 要做什么、边界在哪（FR / NFR / TC） |
+| [docs/TASKS.md](docs/TASKS.md) | 怎么拆的、每批的验收动作与落地记录 |
+| [docs/DESIGN-T1.md](docs/DESIGN-T1.md) | 为什么是这套版本组合，踩过哪些坑 |
+
+## 协作约定
+
+- **main 必须可构建**。功能走 `feat/<topic>` 分支，PR 合并；`main` 不接收构建不过的提交。
+- **commit 信息用英文**，格式 `type: subject`（`feat` / `fix` / `docs` / `chore` / `refactor` / `test`），
+  一行说清做了什么，正文可选。
+- **不提交** APK、`local.properties`、`.gradle/`、`__pycache__`、签名文件，已在 `.gitignore` 里。
+- **改行为先改 SPEC**：新增或修改 FR 时同步更新 `docs/SPEC.md` 与修订记录；实现细节写进
+  `docs/TASKS.md` 对应批次的「落地情况」。
+- **版本号**：每次交付 APK 时 `versionCode + 1`，`versionName` 与 `KERNEL_VERSION` 保持一致。
