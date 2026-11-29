@@ -3,6 +3,7 @@ package com.potential.shell
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -10,24 +11,32 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -93,6 +102,10 @@ class MainActivity : AppCompatActivity() {
 
     /** WebView 里 <input type="file"> 的回调，选择结束或取消都要回传一次。 */
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+
+    /** HTML5 视频全屏时临时盖在界面上的 View。 */
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
     private val pickFile =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -317,8 +330,13 @@ class MainActivity : AppCompatActivity() {
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
+            // target=_blank / window.open 需要打开多窗口，再交给 onCreateWindow 接管
+            setSupportMultipleWindows(true)
             useWideViewPort = true
             loadWithOverviewMode = false
+        }
+        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            startDownload(url, userAgent, contentDisposition, mimeType)
         }
     }
 
@@ -337,6 +355,66 @@ class MainActivity : AppCompatActivity() {
         override fun onConsoleMessage(m: ConsoleMessage): Boolean {
             Log.d("WebView", "${m.message()}  @${m.lineNumber()}")
             return true
+        }
+
+        override fun onCreateWindow(
+            view: WebView?,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: Message?
+        ): Boolean {
+            val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+            val popup = WebView(this@MainActivity).apply {
+                configure(this)
+                webViewClient = object : WebViewClient() {
+                    private var routed = false
+                    override fun shouldOverrideUrlLoading(
+                        v: WebView,
+                        req: WebResourceRequest
+                    ): Boolean {
+                        if (routed) return true
+                        routed = true
+                        val uri = req.url
+                        try {
+                            root.removeView(v)
+                            v.destroy()
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "destroy popup failed", t)
+                        }
+                        if (uri.scheme == "about") return true
+                        val local = uri.host == "127.0.0.1" || uri.host == "localhost"
+                        if (local) {
+                            intercept(v, uri, null)
+                        } else if (uri.scheme != null && uri.scheme !in INTERNAL_SCHEMES) {
+                            openExternal(uri)
+                        }
+                        return true
+                    }
+                }
+            }
+            // 临时 WebView 需要一个父容器；0×0 避免窗口打开时闪一下
+            root.addView(popup, FrameLayout.LayoutParams(0, 0))
+            transport.webView = popup
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onShowCustomView(
+            view: View?,
+            callback: WebChromeClient.CustomViewCallback?
+        ) {
+            if (view == null || customView != null) {
+                callback?.onCustomViewHidden()
+                return
+            }
+            customView = view
+            customViewCallback = callback
+            root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        }
+
+        override fun onHideCustomView() {
+            hideCustomView()
         }
 
         override fun onShowFileChooser(
@@ -418,21 +496,58 @@ class MainActivity : AppCompatActivity() {
             loading.visibility = View.GONE
             showError("加载失败", "${err.description}（${err.errorCode}）")
         }
+
+        override fun onReceivedHttpError(
+            view: WebView,
+            req: WebResourceRequest,
+            resp: WebResourceResponse
+        ) {
+            if (!req.isForMainFrame || resp.statusCode < 500) return
+            if (extId != null && !isTop(view)) return
+            loading.visibility = View.GONE
+            showError("加载失败", "HTTP ${resp.statusCode} ${resp.reasonPhrase ?: ""}".trim())
+        }
+
+        override fun onRenderProcessGone(
+            view: WebView,
+            detail: RenderProcessGoneDetail?
+        ): Boolean {
+            val crashedId = extId
+            if (crashedId == null) {
+                // 桌面的渲染进程挂了，只能重建 Activity；Python 进程不受影响
+                showError("页面已崩溃", "正在重新打开…")
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (!isFinishing && !isDestroyed) recreate()
+                }, 300)
+                return true
+            }
+            val page = stack.firstOrNull { it.view === view }
+            if (page != null) {
+                stack.remove(page)
+                try {
+                    root.removeView(view)
+                    view.destroy()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "destroy crashed page ${page.id} failed", t)
+                }
+                showTop()
+                Toast.makeText(
+                    this@MainActivity,
+                    "「${page.id}」页面已崩溃，已关闭",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return true
+        }
     }
 
     private fun intercept(from: WebView, uri: Uri, extId: String?): Boolean {
-        val host = uri.host ?: return false
+        val host = uri.host
 
         if (host != "127.0.0.1" && host != "localhost") {
-            // 外链交给系统浏览器：扩展不该把宿主变成一个脱不出去的壳
-            if (uri.scheme == "http" || uri.scheme == "https") {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, uri))
-                } catch (t: Throwable) {
-                    Log.w(TAG, "open external failed: $uri", t)
-                }
-                return true
-            }
+            // 外链交给系统处理：扩展不该把宿主变成一个脱不出去的壳
+            if (uri.scheme == "http" || uri.scheme == "https") return openExternal(uri)
+            if (uri.scheme != null && uri.scheme !in INTERNAL_SCHEMES) return openExternal(uri)
             return false
         }
 
@@ -464,6 +579,110 @@ class MainActivity : AppCompatActivity() {
 
         openExt(id, path)
         return true
+    }
+
+    /** 打开系统能处理的链接；未知协议返回 false，让 WebView 自己报错。 */
+    private fun openExternal(uri: Uri): Boolean {
+        val intent = try {
+            if (uri.scheme == "intent") {
+                Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+            } else {
+                Intent(Intent.ACTION_VIEW, uri)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "parse external intent failed: $uri", t)
+            return false
+        }
+        return try {
+            startActivity(intent)
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "open external failed: $uri", t)
+            Toast.makeText(this, "没有能打开这个链接的应用", Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
+
+    // ---------------------------------------------------------------- 下载 / 全屏
+
+    private fun startDownload(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        when {
+            url.startsWith("data:") -> saveDataUrl(url, mimeType)
+            url.startsWith("blob:") -> Toast.makeText(
+                this, "暂不支持 blob 下载", Toast.LENGTH_SHORT
+            ).show()
+
+            !url.startsWith("http://") && !url.startsWith("https://") -> Toast.makeText(
+                this, "暂不支持这种下载链接", Toast.LENGTH_SHORT
+            ).show()
+
+            else -> {
+                val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                try {
+                    val req = DownloadManager.Request(Uri.parse(url)).apply {
+                        setTitle(name)
+                        setDescription("正在下载")
+                        if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
+                        if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
+                        setNotificationVisibility(
+                            DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                        )
+                    }
+                    val dm = getSystemService(android.content.Context.DOWNLOAD_SERVICE) as DownloadManager
+                    dm.enqueue(req)
+                    Toast.makeText(this, "开始下载：$name", Toast.LENGTH_SHORT).show()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "enqueue download failed: $url", t)
+                    Toast.makeText(this, "下载失败：${t.message ?: "未知错误"}", Toast.LENGTH_SHORT)
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun saveDataUrl(url: String, fallbackMime: String?) {
+        try {
+            val comma = url.indexOf(',')
+            if (comma < 0) throw IllegalArgumentException("数据为空")
+            val meta = url.substring(5, comma)
+            val payload = url.substring(comma + 1)
+            val base64 = meta.split(';').any { it.equals("base64", true) }
+            val bytes = if (base64) {
+                Base64.decode(payload, Base64.DEFAULT)
+            } else {
+                Uri.decode(payload).toByteArray()
+            }
+            val mime = meta.substringBefore(';').ifBlank {
+                fallbackMime ?: "application/octet-stream"
+            }
+            val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+            val name = "download-${System.currentTimeMillis()}.$ext"
+            val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+            val file = File(dir, name)
+            file.writeBytes(bytes)
+            Toast.makeText(this, "已保存到 ${file.absolutePath}", Toast.LENGTH_LONG).show()
+        } catch (t: Throwable) {
+            Log.w(TAG, "save data url failed", t)
+            Toast.makeText(this, "下载失败：${t.message ?: "数据无效"}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun hideCustomView() {
+        val view = customView ?: return
+        customView = null
+        try {
+            root.removeView(view)
+        } catch (t: Throwable) {
+            Log.w(TAG, "remove custom view failed", t)
+        }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
     }
 
     private fun showError(title: String, detail: String) {
@@ -869,6 +1088,10 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (customView != null) {
+            hideCustomView()
+            return
+        }
         val top = stack.lastOrNull()
         if (top == null) {
             super.onBackPressed()
@@ -901,6 +1124,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (customView != null) hideCustomView()
         stack.forEach { closePage(it) }
         stack.clear()
         if (::desk.isInitialized) {
@@ -931,6 +1155,11 @@ class MainActivity : AppCompatActivity() {
 
         /** 与 manifest 校验用的是同一套规则：小写字母开头，只含小写字母数字下划线连字符 */
         private val ID_OK = Regex("^[a-z0-9][a-z0-9_-]{0,62}$")
+
+        /** 这些协议留在 WebView 内部处理，不交给系统。 */
+        private val INTERNAL_SCHEMES = setOf(
+            "file", "content", "javascript", "about", "data", "blob"
+        )
     }
 }
 
