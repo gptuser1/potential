@@ -160,7 +160,8 @@ html = views.manage_page(
     kernel_version="0.0-test",
     theme_css='<style data-skin="theme-test" disabled>a{}</style>',
 )
-check("applyUI 里有 skin 切换", "el.getAttribute('data-skin') !== skin" in html)
+check("applyUI 里有 skin 切换", "getAttribute('data-skin') === skin" in html)
+check("主题激活时不内联覆盖 accent", "removeProperty('--accent')" in html)
 check("主题选择器存在", "pickUI('skin'" in html)
 check("主题包在渲染里被过滤", "e.type !== 'theme'" in html)
 check("主题插槽被替换", "__THEMES__" not in html)

@@ -556,15 +556,25 @@ function applyUI(ui){
     ['compact','normal','loose'].includes(ui.density) ? ui.density : 'normal');
   root.setAttribute('data-font',
     ['small','normal','large'].includes(ui.font) ? ui.font : 'normal');
-  const accent = ui.accent || '#4C8DFF';
-  root.style.setProperty('--accent', accent);
-  root.style.setProperty('--accent-soft', rgba(accent, .14));
   // 外挂主题：按 id 切 <style data-skin> 的 disabled，零请求、零闪屏。
   // 找不到对应 style（主题被禁用/删除）时静默回落到内置样式。
   const skin = String(ui.skin || '');
+  let activeSkin = null;
   document.querySelectorAll('style[data-skin]').forEach(el => {
-    el.disabled = el.getAttribute('data-skin') !== skin;
+    const on = el.getAttribute('data-skin') === skin;
+    el.disabled = !on;
+    if (on) activeSkin = el;
   });
+  // 强调色：主题激活时交给主题 CSS 的 --accent 决定，JS 不再内联覆盖
+  // （否则内联样式优先级会压过主题）；内置样式时才用设置里的预设色。
+  // --accent-soft 统一按最终生效的 accent 计算。
+  if (activeSkin) {
+    root.style.removeProperty('--accent');
+  } else {
+    root.style.setProperty('--accent', ui.accent || '#4C8DFF');
+  }
+  const effAccent = getComputedStyle(root).getPropertyValue('--accent').trim() || '#4C8DFF';
+  root.style.setProperty('--accent-soft', rgba(effAccent, .14));
 }
 applyUI(uiCfg());
 
