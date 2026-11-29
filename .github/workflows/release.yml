@@ -54,6 +54,11 @@ jobs:
           echo "BUILD_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
           python --version
 
+      # 内核 httpclient 直接 import requests，测试脚本在 CPython 里驱动 server.dispatch，
+      # 所以测试环境也要装；APK 内的依赖由 Chaquopy 单独解析。
+      - name: Install Python test dependencies
+        run: python -m pip install --disable-pip-version-check requests
+
       # ubuntu-latest 自带 Android SDK 与 sdkmanager，不再用
       # android-actions/setup-android：它默认安装已从仓库移除的 `tools` 包，
       # 会在 sdkmanager 阶段直接失败（Failed to find package 'tools'）。
