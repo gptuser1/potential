@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+gradlew text eol=lf
+*.bat text eol=crlf
+*.sh text eol=lf
+
+*.png binary
+*.jpg binary
+*.webp binary
+*.apk binary
+*.jar binary

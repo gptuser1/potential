@@ -1,0 +1,35 @@
+# Gradle / Android
+.gradle/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# 构建产物（APK 走 release / 交付渠道，不进仓库）
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# 编辑器 / 系统
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+.codebuddy/
+
+# 本地跑 tools/dev_server.py 时指向仓库内目录产生的数据
+/plugins/
+/data/
+*.log
