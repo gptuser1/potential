@@ -4,7 +4,7 @@
     python3 tools/dev_server.py
     python3 tools/dev_server.py --port 31001 --plugins ./plugins --data ./data
 
-不带参数时，把 app/src/main/assets/builtin 复制到临时目录再启动，退出即丢弃。
+不带参数时用临时目录启动（内置扩展若存在会先复制过去），退出即丢弃。
 浏览器打开打印出来的地址即可看到桌面、扩展页和所有内核 API。
 
 用 Python 3.10 最稳（与 APK 内解释器同 minor 版本）。3.11 通常也能跑，
@@ -40,7 +40,11 @@ def main() -> int:
     else:
         tmp = Path(tempfile.mkdtemp(prefix="potential-"))
         plugins = tmp / "plugins"
-        shutil.copytree(ROOT / "app" / "src" / "main" / "assets" / "builtin", plugins)
+        builtin = ROOT / "app" / "src" / "main" / "assets" / "builtin"
+        if builtin.is_dir():
+            shutil.copytree(builtin, plugins)
+        else:
+            plugins.mkdir(parents=True)
 
     if args.data:
         data = Path(args.data).expanduser().resolve()

@@ -212,7 +212,7 @@
 | 版本 | 0.7.3，versionCode 12 |
 | 内核版本 | `loader.KERNEL_VERSION = "0.7.3"` |
 | debug APK | 约 15 MB（`app/build/outputs/apk/debug/app-debug.apk`） |
-| 内置扩展 | convert / counter / lab / pulse，均 1.0.0 |
+| 内置扩展 | 无；counter / lab / pulse 已迁移到扩展仓库，convert 已移除 |
 | Python 依赖 | requests 2.34.2、pillow 11.0.0（构建时解析，未锁版本） |
 | 最低系统 | Android 8.0（API 26），arm64-v8a |
 | CI 构建 | `.github/workflows/release.yml`：手动触发或推 `v*` tag |

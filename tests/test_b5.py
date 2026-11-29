@@ -3,6 +3,8 @@
 跑法：
     python3 test_b5.py
     SRC=/解包目录 ASSETS=/解包目录/builtin python3 test_b5.py   # 验证打包后的 pyc
+
+本地默认使用 tests/fixtures/extensions 下的夹具，不再依赖 APK 内置扩展。
 """
 import json
 import os
@@ -13,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
-ASSETS = Path(os.environ.get("ASSETS", ROOT / "app/src/main/assets/builtin"))
+ASSETS = Path(os.environ.get("ASSETS", ROOT / "tests/fixtures/extensions"))
 sys.path.insert(0, str(SRC))
 
 from shell import (  # noqa: E402
@@ -48,7 +50,7 @@ root = Path(tempfile.mkdtemp(prefix="b5-"))
 plugins = root / "plugins"
 data = root / "files"
 data.mkdir(parents=True)
-for name in ("pulse", "counter", "convert", "lab"):
+for name in ("pulse", "counter", "webby", "lab"):
     shutil.copytree(ASSETS / name, plugins / name)
 
 # ---------------------------------------------------------------- 布局
@@ -189,10 +191,10 @@ ids = [e["id"] for e in d["exts"]]
 eq("扩展都扫到了", len(ids), 4)
 eq("首屏带了布局", d["desktop"]["order"], ids)
 check("扩展带 hasIcon/shortcuts 字段", "hasIcon" in d["exts"][0])
-eq("convert 的快捷方式有 3 条",
-   len([e for e in d["exts"] if e["id"] == "convert"][0]["shortcuts"]), 3)
+eq("webby 的快捷方式有 3 条",
+   len([e for e in d["exts"] if e["id"] == "webby"][0]["shortcuts"]), 3)
 
-r = post("/api/desktop", {"order": ["pulse", "counter", "convert", "lab"]})
+r = post("/api/desktop", {"order": ["pulse", "counter", "webby", "lab"]})
 d = json.loads(r.body)
 eq("保存顺序生效", d["desktop"]["order"][:2], ["pulse", "counter"])
 
@@ -222,26 +224,26 @@ eq("计数器卡片有数字", by_id["counter"].get("value"), 1)
 check("卡片带提示语", "n=1" in by_id["counter"].get("hint", ""), by_id["counter"])
 
 # 图标
-r = get("/api/exts/convert/icon")
+r = get("/api/exts/webby/icon")
 eq("有图标返回 200", r.status, 200)
 eq("图标 mime", r.ctype, "image/png")
 r = get("/api/exts/lab/icon")
 eq("没图标返回 404", r.status, 404)
 
 # 深链：带查询串的页面、老写法、目录补 index
-r = get("/ext/convert/", "cat=2")
+r = get("/ext/webby/", "tab=2")
 eq("首页 200", r.status, 200)
 check("首页是 HTML", r.ctype.startswith("text/html"))
-r = get("/ext/convert/web/index.html")
+r = get("/ext/webby/web/index.html")
 eq("带 web/ 前缀的老路径仍可用", r.status, 200)
-r = get("/ext/convert/")
+r = get("/ext/webby/")
 eq("根路径落到 web_entry", r.status, 200)
 
-r = get("/ext/convert/main.py")
+r = get("/ext/webby/main.py")
 eq("源码不对外", r.status, 403)
-r = get("/ext/convert/../../etc/passwd")
+r = get("/ext/webby/../../etc/passwd")
 check("越界被拒", r.status in (403, 404), r.status)
-r = get("/ext/convert/data/kv.json")
+r = get("/ext/webby/data/kv.json")
 eq("私有目录不对外", r.status, 403)
 
 r = get("/ext/nosuch/")

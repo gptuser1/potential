@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
-ASSETS = Path(os.environ.get("ASSETS", ROOT / "app/src/main/assets/builtin"))
+ASSETS = Path(os.environ.get("ASSETS", ROOT / "tests/fixtures/extensions"))
 sys.path.insert(0, str(SRC))
 
 from shell import importer, loader, platform, ports, sched, server, storage  # noqa: E402
@@ -48,7 +48,7 @@ plugins = root / "plugins"
 data = root / "files"
 data.mkdir(parents=True)
 shutil.copytree(ASSETS / "lab", plugins / "lab")
-shutil.copytree(ASSETS / "convert", plugins / "convert")
+shutil.copytree(ASSETS / "webby", plugins / "webby")
 
 k = loader.init(str(plugins), str(data))
 platform.init(str(data), log=k.log, force_sandbox=True)
@@ -140,12 +140,12 @@ check("日志已删", not Path(k.logs_dir, "lab.log").exists())
 
 print("\n[8] 删除扩展：连数据一起")
 k.scan()
-k.load("convert")
-(k.extdata / "convert" / "files").mkdir(parents=True, exist_ok=True)
-(k.extdata / "convert" / "files" / "a.txt").write_text("hi", encoding="utf-8")
-r = storage.delete_ext(k, "convert", keep_data=False)
+k.load("webby")
+(k.extdata / "webby" / "files").mkdir(parents=True, exist_ok=True)
+(k.extdata / "webby" / "files" / "a.txt").write_text("hi", encoding="utf-8")
+r = storage.delete_ext(k, "webby", keep_data=False)
 check("ok", r["ok"] is True)
-check("数据目录已删", not (k.extdata / "convert").exists())
+check("数据目录已删", not (k.extdata / "webby").exists())
 check("删除不存在的扩展不抛异常", storage.delete_ext(k, "nope")["ok"] is False)
 
 print("\n[9] 临时目录")

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
-ASSETS = Path(os.environ.get("ASSETS", ROOT / "app/src/main/assets/builtin"))
+ASSETS = Path(os.environ.get("ASSETS", ROOT / "tests/fixtures/extensions"))
 sys.path.insert(0, str(SRC))
 
 from shell import (  # noqa: E402

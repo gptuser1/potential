@@ -33,7 +33,7 @@ python3.10 tools/dev_server.py          # 需要 CPython 3.10
 # 打开 http://127.0.0.1:31000/
 ```
 
-脚本会把 `app/src/main/assets/builtin` 复制到临时目录再启动，退出即丢弃。
+脚本会用临时目录启动，退出即丢弃；当前没有随 APK 内置的示例扩展。
 加 `--plugins ./plugins --data ./data` 可以固定目录、保留状态。
 
 ### 构建 APK
@@ -84,8 +84,8 @@ python3.10 tests/test_repo.py        # 48 项：仓库配置 / 镜像 / 清单 /
 
 CI 与本地构建共用 `ci/debug.keystore` 签名，可以直接覆盖安装，数据不丢。
 
-首次启动会自动把内置示例（单位换算 / 计数器 / 能力实验室 / 脉冲）复制到
-`Android/data/com.potential.shell/files/plugins/`。
+首次启动桌面为空，不再预置内置扩展。示例「计数器 / 能力实验室 / 脉冲」已发布到
+扩展仓库，可在管理页 →「扩展仓库」中按需获取。
 
 ### 获取远端扩展
 
@@ -112,13 +112,13 @@ app/
   src/main/python/
     bootstrap.py                       内核启动入口（HTTP server + 各层组装）
     shell/                             Python 内核
-  src/main/assets/builtin/             四个内置示例扩展
+  src/main/assets/                     静态资源（当前不含内置扩展）
 docs/
   SPEC.md                              需求规格（v0.14，唯一事实来源）
   EXTENSIONS.md                        扩展开发指南：清单、ctx 接口、网页、示例
   TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
-tests/                                 沙箱端到端测试（449 项）
+tests/                                 沙箱端到端测试（449 项）与扩展夹具
 tools/dev_server.py                    电脑上直接跑内核
 .github/workflows/release.yml          CI：测试 → 构建 → 发 Release
 ci/debug.keystore                      固定的 debug 签名（公开，保证覆盖安装）

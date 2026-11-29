@@ -1,0 +1,25 @@
+{
+  "id": "webby",
+  "name": "网页样例",
+  "version": "1.0.0",
+  "entry": "main",
+  "web": "web/index.html",
+  "icon": "icon.png",
+  "color": "#7C5CFF",
+  "description": "测试用最小网页扩展",
+  "permissions": [],
+  "shortcuts": [
+    {
+      "name": "页面一",
+      "path": "/?tab=0"
+    },
+    {
+      "name": "页面二",
+      "path": "/?tab=1"
+    },
+    {
+      "name": "页面三",
+      "path": "/?tab=2"
+    }
+  ]
+}
