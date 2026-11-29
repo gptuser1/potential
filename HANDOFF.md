@@ -1,9 +1,9 @@
 # 交接文档
 
-> **一句话**：壳、运行时、能力面、通信、桌面、管理与投放都已经落地，当前版本 **0.6.0
-> （versionCode 8）**；B6 沙箱验证通过，下一批是 **B7 稳定性**（看门狗、重启、缓存）。
+> **一句话**：壳、运行时、能力面、通信、桌面、管理投放与稳定性都已经落地，当前版本 **0.7.0
+> （versionCode 9）**；B6 / B7 沙箱验证通过，下一批是 **B8 交付**（release 签名、示例、安装说明）。
 >
-> 最后更新：2026-11-29 · 对应规格 `docs/SPEC.md` v0.11 · 任务表 `docs/TASKS.md`
+> 最后更新：2026-11-29 · 对应规格 `docs/SPEC.md` v0.12 · 任务表 `docs/TASKS.md`
 
 ---
 
@@ -22,16 +22,16 @@
 | 扩展管理 / 启用禁用 / 全局开关 | 可用 | 「⋯ → 管理扩展」 |
 | 新建扩展 / App 内最小编辑器 / 回滚 | 可用 | 管理页 → 新建 / 编辑 |
 | 全量备份 / 恢复 | 可用 | 管理页 → 备份与恢复 |
-| 看门狗 / 运行时重启 / WebView 缓存清理 | **未做** | B7 |
+| 看门狗 / 运行时重启 / WebView 缓存清理 / 启动图 | 可用 | 管理页「稳定性」、主菜单「重启运行时」 |
 | release 签名 / 安装说明 / 首启引导 | **未做** | B8 |
 
 ### 1.2 验证到哪一步
 
-- **真机**：B1–B5 每一批都由用户在 arm64 Android 真机上装 APK 验证通过。
-- **沙箱**：`tests/` 下 296 项端到端断言全过（B3.5 67 / B4 85 / B5 56 / B6 88），
+- **真机**：B1–B5 每一批都由用户在 arm64 Android 真机上装 APK 验证通过；B6 / B7 待验。
+- **沙箱**：`tests/` 下 368 项端到端断言全过（B3.5 67 / B4 85 / B5 56 / B6 88 / B7 72），
   跑法见 §3.3。测试直接驱动 `server.dispatch`，不需要起 Android。
 - **打包产物**：从 APK 里解出 `.pyc` 用 CPython 3.10.9 复跑同一套测试，结果一致。
-- **前端**：Chromium 实测长按、拖动、移除恢复、跨扩展跳转，无 JS 报错。
+- **前端**：Chromium 实测长按、拖动、移除恢复、跨扩展跳转、管理/编辑面板、B7 维护入口，无 JS 报错。
 
 逐批明细与截图见 [`docs/PROGRESS.md`](docs/PROGRESS.md)。
 
@@ -87,7 +87,7 @@ pyenv install 3.10.9
 
 - Android 8.0+，**arm64-v8a**。
 - 首次安装需允许「未知来源」；国产 ROM 还需给 App 开「自启动 / 后台运行」权限，
-  否则定时任务在息屏后被冻结（B7 会接 WorkManager，见 TASKS）。
+  否则定时任务在息屏后被冻结（WorkManager 可靠性排后续批次，见 TASKS）。
 
 ### 2.4 选型备注
 
@@ -149,9 +149,10 @@ python3.10 tests/test_b35.py         # 67 项：存储统计与清理
 python3.10 tests/test_b4.py          # 85 项：Store / Bus / Service / 拓扑
 python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 / 深链 / 删除
 python3.10 tests/test_b6.py          # 88 项：管理 / 开关 / 新建 / 编辑器 / 备份恢复
+python3.10 tests/test_b7.py          # 72 项：看门狗 / stopped / 缓存口径 / 启动接线
 ```
 
-三个脚本都返回非 0 表示失败；用 `SRC=` / `ASSETS=` 可以指向解包后的 APK 验证 `.pyc`。
+五个脚本都返回非 0 表示失败；用 `SRC=` / `ASSETS=` 可以指向解包后的 APK 验证 `.pyc`。
 
 ### 3.4 装到真机
 
@@ -171,9 +172,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - **手动触发**：Actions → `Build APK` → Run workflow。tag 留空会更新固定的
   `ci-latest` Release，下载地址始终是
   <https://github.com/gptuser1/potential/releases/tag/ci-latest>。
-- **打 tag**：`git tag v0.6.0 && git push origin v0.6.0`，生成同名 Release。
+- **打 tag**：`git tag v0.7.0 && git push origin v0.7.0`，生成同名 Release。
 
-每次先跑 296 项测试再构建，APK 与 `.sha256` 同时出现在 Release 和 run 页面的 Artifacts。
+每次先跑 368 项测试再构建，APK 与 `.sha256` 同时出现在 Release 和 run 页面的 Artifacts。
 CI 使用仓库里的 `ci/debug.keystore` 签名，与早期本地构建同签名，可以直接覆盖安装；
 这是公开的 debug key，只服务于自用安装，B8 的正式签名另行配置。
 
@@ -185,22 +186,23 @@ CI 使用仓库里的 `ci/debug.keystore` 签名，与早期本地构建同签�
 
 ```
 Kotlin 壳（app/src/main/java/com/potential/shell/）
-  MainActivity.kt   629 行  桌面 + 每扩展一个 WebView、返回栈、JS 桥、重建恢复
+  MainActivity.kt   894 行  桌面 + 每扩展一个 WebView、返回栈、JS 桥、启动图、重启/清缓存
   PyRuntime.kt      140 行  Chaquopy 启动、取内核端口、生命周期
   Notifier.kt       102 行  通知渠道、点击跳转 potential://ext/<id>
-  ShellApp.kt        15 行  进程级初始化
+  ShellApp.kt        15 行  进程级初始化（通知渠道 + Python 预热）
 
 Python 内核（app/src/main/python/）
   bootstrap.py             HTTP 入口：start(plugins_dir, data_dir, port)
-  shell/server.py   573 行 路由分发 / 静态资源 / API
-  shell/loader.py   483 行 扫描、加载、热重载、停止、惰性加载、状态
-  shell/views.py   1149 行 所有 HTML + CSS + JS（含桌面、管理、存储、拓扑）
+  shell/server.py   780 行 路由分发 / 静态资源 / API
+  shell/loader.py   524 行 扫描、加载、热重载、停止、惰性加载、stopped 状态
+  shell/watchdog.py 264 行 调用级看门狗：deadline、栈 dump、异步异常注入
+  shell/views.py   1698 行 所有 HTML + CSS + JS（含桌面、管理、存储、拓扑）
   shell/ctx.py      220 行 扩展看到的 ctx，权限门控
   shell/manifest.py 219 行 清单解析与静态校验（7 类错误）
-  shell/storage.py  333 行 占用统计与六种清理
+  shell/storage.py  351 行 占用统计（含 app_webview）与六种清理
   shell/importer.py 247 行 zip 导入 / 备份 / 回滚支撑
-  shell/sched.py    383 行 定时任务（cron / interval / at）
-  shell/bus.py      281 行 事件总线（单派发线程）
+  shell/sched.py    397 行 定时任务（cron / interval / at）
+  shell/bus.py      295 行 事件总线（单派发线程）
   shell/service.py  275 行 服务注册与同步调用
   shell/store.py    263 行 跨扩展 KV（SQLite WAL）
   shell/fs.py       206 行 私有文件系统（越界拦截）
@@ -291,24 +293,29 @@ _api → loader.kernel().load("convert")
 12. **卡片只对 running 扩展求值**。桌面不该为了显示一行数字把所有扩展拉起来；
     未运行的返回 `state` 占位。
 13. **深链先按扩展根找，再试 `web/<path>`**。老写法带 `web/` 前缀也要能用（TC-15）。
+14. **看门狗注入的不是 `Exception`**。`CallTimeout` 继承 `BaseException`，就是为了穿透
+    `except Exception: pass`；内核新增的调用点若裸 `except:` 会把它一起吞掉，记得先单独捕获。
+15. **看门狗只认「登记过的调用」**。`setup()` 死循环、C 阻塞调用不在保护范围；加新的
+    扩展执行入口时，用 `watchdog.call(owner, fn, what=...)` 包一层。
+16. **重启只能整进程**。`Python.start()` 一个进程一次，别尝试在 Kotlin 里销毁 Activity
+    重建 Python；`makeRestartActivityTask` + `exit(0)` 是唯一可靠的路径。
 
 ---
 
-## 6. 下一步：B7 稳定性
+## 6. 下一步：B8 交付
 
-B6 已落地：管理页、总开关、新建、编辑器、全量备份恢复都在管理面板里。任务定义见
-`docs/TASKS.md` §B7，建议顺序：
+B7 已落地：看门狗、进程级重启、WebView 缓存清理、no-store/LOAD_NO_CACHE、原生启动图与
+启动日志。任务定义见 `docs/TASKS.md` §B8，建议顺序：
 
 | 顺序 | 任务 | 要补什么 | 主要落点 |
 |---|---|---|---|
-| 1 | **T7.1 看门狗** | 单次调用超时中断，标记扩展为 stopped，不自动重启；`while True` 不能拖垮全局 | `server.py`、`loader.py` |
-| 2 | **T7.2 重启运行时** | 销毁解释器 → 重建 → 重新加载全部扩展；一键复原 | `bootstrap.py`、`Kotlin` |
-| 3 | **T7.3 缓存清理** | HTTP / Code Cache / DOM Storage / IndexedDB / Cookie 全覆盖 | `MainActivity.kt`、`views.py` |
-| 4 | **T7.4 禁用缓存** | `no-store` + `LOAD_NO_CACHE`，改完即见 | `MainActivity.kt`、`server.py` |
-| 5 | **T7.5 冷启动优化** | 启动图、Python 预热、桌面优先渲染 | `MainActivity.kt`、`PyRuntime.kt` |
+| 1 | **T8.1 示例扩展 ×2** | 多页 + kv 的「便签」；纯后台 + 通知的「日报」 | `assets/builtin/` |
+| 2 | **T8.2 release 构建** | 自签 keystore、R8、ABI 只留 arm64，产物 < 75 MB | `app/build.gradle.kts`、CI |
+| 3 | **T8.3 安装说明** | 首次安装、未知来源、后台白名单 | `README.md` 或独立文档 |
+| 4 | **T8.4 首次启动引导** | 空桌面提示「导入 / 新建扩展」 | `views.py`、`MainActivity.kt` |
 
-**验收动作**：写 `while True` → 扩展被杀掉但桌面可用；点重启 → 3 秒内恢复；清理缓存后
-WebView 目录归零；改完扩展刷新即见。B8 的定义见 `docs/TASKS.md`，等 B7 收尾后再动。
+**验收动作**：release APK 可覆盖安装；空 `plugins/` 时桌面有引导；两个新示例装上就能用。
+B7 真机清单见 `docs/PROGRESS.md` §5，先验完再开 B8。
 
 ## 7. 已知问题与技术债
 
@@ -316,8 +323,7 @@ WebView 目录归零；改完扩展刷新即见。B8 的定义见 `docs/TASKS.md
 |---|---|---|
 | pip 依赖未锁版本 | 换机器重建可能拉到新版本（本次是 requests 2.34.2 / pillow 11.0.0） | 在 `chaquopy.pip` 里写 `install("requests==2.34.2")`，或提交 `requirements.txt` |
 | 测试是脚本不是 pytest | 断言信息够用，但没有 fixture / 覆盖率 | 保持现状即可，别为了形式重写；新增模块按同样风格加 `tests/test_*.py` |
-| 后台任务只在进程内 | 进程被杀后错过的不补跑，息屏可能被 ROM 冻结 | B7 接 WorkManager，仅日级任务 |
-| WebView 缓存未清 | 偶发「改了没生效」 | B7 的 T7.3 / T7.4 |
+| 后台任务只在进程内 | 进程被杀后错过的不补跑，息屏可能被 ROM 冻结 | 后续批次接 WorkManager，仅日级任务 |
 | 只有 arm64 | x86 模拟器装不上 | 自用足够；要模拟器时临时加 `x86_64` |
 | 中文硬编码 | 无法切语言 | 自用不做 i18n；若要做，先抽 `views.py` 里的文案 |
 | 无 release 签名 | 现在只有 debug APK | B8：自签 keystore，密钥不进仓库 |
@@ -326,17 +332,17 @@ WebView 目录归零；改完扩展刷新即见。B8 的定义见 `docs/TASKS.md
 
 ## 8. 协作约定
 
-- **分支**：`main` 始终可构建；功能用 `feat/b6-admin` 这类分支，PR 合并。
+- **分支**：`main` 始终可构建；功能用 `feat/b8-delivery` 这类分支，PR 合并。
 - **commit**：英文，`type: subject`，type 取 `feat` / `fix` / `docs` / `chore` / `refactor` / `test`。
   例：
   ```
-  feat: add global extension switch
+  feat: add extension watchdog and runtime restart
   fix: unload extensions before restoring a backup
-  docs: record B6 verification steps
+  docs: record B7 verification steps
   ```
 - **提交前**：
   1. `./gradlew assembleDebug` 过；
-  2. `python3.10 tests/test_b35.py && python3.10 tests/test_b4.py && python3.10 tests/test_b5.py` 全过；
+  2. `tests/test_b35.py`、`test_b4.py`、`test_b5.py`、`test_b6.py`、`test_b7.py` 全过；
   3. 前端改动跑 `tools/dev_server.py` 手点一遍；
   4. 行为有变就更新 `docs/SPEC.md` 修订记录与 `docs/TASKS.md` 对应批次的「落地情况」。
 - **版本号**：交付 APK 时 `versionCode + 1`，`versionName` 与 `loader.KERNEL_VERSION` 同步。
@@ -365,8 +371,8 @@ WebView 目录归零；改完扩展刷新即见。B8 的定义见 `docs/TASKS.md
 
 - [ ] clone 后 `./gradlew assembleDebug` 成功
 - [ ] `python3.10 tools/dev_server.py` 打开首页，`/api/exts` 有 4 个扩展
-- [ ] `tests/` 四个脚本 296 项全过
+- [ ] `tests/` 五个脚本 368 项全过
 - [ ] 装到真机，桌面 4 个图标，完成 §3.4 的 30 秒自检
 - [ ] 读 `docs/SPEC.md` §4（FR-1 至 FR-12）与 §6（技术约束）
-- [ ] 读 `docs/TASKS.md` 的 B6 落地情况与 B7 任务表
-- [ ] 确认 §6 的 B7 范围，开分支
+- [ ] 读 `docs/TASKS.md` 的 B7 落地情况与 B8 任务表
+- [ ] 确认 §6 的 B8 范围，开分支

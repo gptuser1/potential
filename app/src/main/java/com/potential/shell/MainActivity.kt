@@ -9,6 +9,9 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Gravity
@@ -16,21 +19,27 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.chaquo.python.Python
+import java.io.File
+import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
@@ -48,6 +57,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var loading: ProgressBar
     private lateinit var errBox: LinearLayout
     private lateinit var errText: TextView
+
+    /** 原生启动图：Python 没起来之前盖住整屏，避免一片黑。 */
+    private lateinit var splash: LinearLayout
+    private lateinit var splashSub: TextView
+
+    private val createAt = SystemClock.elapsedRealtime()
+    private var startupLogged = false
+    private var restarting = false
 
     /** 栈底在下、栈顶在上。最后一个就是屏幕上看得见的那个。 */
     private class Page(val id: String, var path: String, val view: WebView)
@@ -133,10 +150,25 @@ class MainActivity : AppCompatActivity() {
             loading,
             FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER)
         )
+
+        // 启动图是原生 View，不依赖 WebView：主题里的 windowBackground 只在
+        // 首帧之前有效，Python 启动那几百毫秒仍然会露出黑屏。
+        splash = buildSplash()
+        root.addView(splash, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // 兜底：错误路径会自己 hideSplash，这里只防「内核起了但首屏永远不完成」
+        Handler(Looper.getMainLooper()).postDelayed({ hideSplash() }, 20_000)
+
         setContentView(root)
 
         window.statusBarColor = Color.parseColor(BG)
         window.navigationBarColor = Color.parseColor(BG)
+
+        // FR-9.10：WebView 版本是内核问题的第一排查线索，冷启动就写进日志
+        val wvPkg = WebView.getCurrentWebViewPackage()
+        Log.i(
+            TAG,
+            "webview=${wvPkg?.packageName ?: "?"} ${wvPkg?.versionName ?: "?"}"
+        )
 
         pending = savedInstanceState
 
@@ -311,6 +343,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
+            // 任何一页（桌面或恢复出来的扩展页）先画出来就可以撤启动图了
+            hideSplash()
+            logStartupOnce()
             if (extId == null || !isTop(view)) return
             loading.visibility = View.GONE
             errBox.visibility = View.GONE
@@ -374,9 +409,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showError(title: String, detail: String) {
+        hideSplash()
         errText.text = "$title\n$detail"
         errBox.visibility = View.VISIBLE
         loading.visibility = View.GONE
+    }
+
+    // ---------------------------------------------------------------- 启动图
+
+    private fun buildSplash(): LinearLayout {
+        splashSub = TextView(this).apply {
+            text = "正在启动…"
+            setTextColor(Color.parseColor("#7F8B99"))
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor(BG))
+            addView(TextView(this@MainActivity).apply {
+                text = "Potential"
+                setTextColor(Color.parseColor("#E8ECF2"))
+                textSize = 25f
+                gravity = Gravity.CENTER
+                letterSpacing = 0.04f
+            })
+            addView(splashSub, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            })
+        }
+    }
+
+    private fun showSplash(message: String) {
+        if (!::splash.isInitialized) return
+        splashSub.text = message
+        splash.animate().cancel()
+        splash.alpha = 1f
+        splash.visibility = View.VISIBLE
+    }
+
+    private fun hideSplash() {
+        if (!::splash.isInitialized || splash.visibility != View.VISIBLE) return
+        splash.animate().alpha(0f).setDuration(180).withEndAction {
+            splash.visibility = View.GONE
+        }
+    }
+
+    /** NFR-2：冷启动到首屏可交互的耗时写进日志，真机验证时直接读。 */
+    private fun logStartupOnce() {
+        if (startupLogged) return
+        startupLogged = true
+        val ms = SystemClock.elapsedRealtime() - createAt
+        Log.i(TAG, "startup ${ms}ms · ${PyRuntime.statusLine()}")
     }
 
     // ---------------------------------------------------------------- 恢复
@@ -517,6 +602,134 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun version(): String = PyRuntime.statusLine()
+
+        /** T7.2：整进程重启，等价于「销毁解释器 → 重建 → 重载扩展」。 */
+        @JavascriptInterface
+        fun restartKernel() {
+            if (!deskPage) return
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) restartRuntime()
+            }
+        }
+
+        /** T7.3：清 WebView 缓存，完成后回调页面刷新体积。 */
+        @JavascriptInterface
+        fun clearWebCache() {
+            if (!deskPage) return
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) clearWebCacheNow()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 稳定性
+
+    /**
+     * Chaquopy 的 Python.start() 一个进程只能调一次，所以「重建解释器」
+     * 只能落到重启进程：makeRestartActivityTask 起一个新的任务栈，
+     * exit(0) 把当前进程连同 Python、全部 WebView 一起带走。
+     */
+    private fun restartRuntime() {
+        if (restarting) return
+        restarting = true
+        showSplash("正在重启…")
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                startActivity(Intent.makeRestartActivityTask(componentName))
+            } catch (t: Throwable) {
+                Log.e(TAG, "restart intent failed", t)
+                restarting = false
+                hideSplash()
+                return@postDelayed
+            }
+            Runtime.getRuntime().exit(0)
+        }, 350)
+    }
+
+    /** FR-9.8：HTTP / Code Cache / DOM Storage / IndexedDB / Cookie 全清。 */
+    @Suppress("DEPRECATION")
+    private fun clearWebCacheNow() {
+        val dir = File(applicationInfo.dataDir, "app_webview")
+        val before = dirSize(dir)
+
+        // 扩展页各有一个 WebView，先销毁，否则它们会继续往缓存里写
+        popToDesk()
+
+        try {
+            WebStorage.getInstance().deleteAllData()
+        } catch (t: Throwable) {
+            Log.w(TAG, "clear WebStorage failed", t)
+        }
+        try {
+            val cm = CookieManager.getInstance()
+            cm.removeAllCookies(null)
+            cm.flush()
+        } catch (t: Throwable) {
+            Log.w(TAG, "clear cookies failed", t)
+        }
+        try {
+            WebViewDatabase.getInstance(this).clearFormData()
+        } catch (t: Throwable) {
+            Log.w(TAG, "clear form data failed", t)
+        }
+        try {
+            WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword()
+        } catch (t: Throwable) {
+            Log.w(TAG, "clear http auth failed", t)
+        }
+        try {
+            desk.clearCache(true)
+            desk.clearFormData()
+            desk.clearHistory()
+        } catch (t: Throwable) {
+            Log.w(TAG, "clear desk cache failed", t)
+        }
+
+        // 目录删除是 best effort：WebView 的渲染进程可能还握着个别文件，
+        // 所以第一手段永远是上面的官方 API，删目录只是把残留抹掉。
+        dir.listFiles()?.forEach { deleteTree(it) }
+
+        val after = dirSize(dir)
+        val freed = (before - after).coerceAtLeast(0L)
+        Log.i(TAG, "webview cache cleared: before=$before after=$after freed=$freed")
+        Toast.makeText(
+            this, "已清 WebView 缓存，释放 ${fmtBytes(freed)}", Toast.LENGTH_SHORT
+        ).show()
+
+        if (PyRuntime.port > 0) desk.loadUrl("${base()}/")
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            desk.evaluateJavascript(
+                "window.__webCacheCleared && window.__webCacheCleared(" +
+                    "{\"before\":$before,\"after\":$after,\"freed\":$freed})",
+                null
+            )
+        }, 600)
+    }
+
+    private fun dirSize(f: File): Long {
+        if (!f.exists()) return 0
+        if (f.isFile) return f.length()
+        var total = 0L
+        f.listFiles()?.forEach { total += dirSize(it) }
+        return total
+    }
+
+    private fun deleteTree(f: File) {
+        if (f.isDirectory) f.listFiles()?.forEach { deleteTree(it) }
+        if (!f.delete()) Log.w(TAG, "delete failed: ${f.absolutePath}")
+    }
+
+    private fun fmtBytes(n: Long): String {
+        var v = n.toDouble()
+        val units = arrayOf("B", "KB", "MB", "GB")
+        var i = 0
+        while (v >= 1024 && i < units.size - 1) {
+            v /= 1024
+            i++
+        }
+        return if (i == 0) "${v.toLong()} ${units[i]}"
+        else String.format(Locale.US, "%.1f %s", v, units[i])
     }
 
     // ---------------------------------------------------------------- 导入

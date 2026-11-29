@@ -28,13 +28,14 @@ from .ctx import Ctx
 from .logs import ExtLog
 from .registry import Registry
 
-KERNEL_VERSION = "0.6.0"
+KERNEL_VERSION = "0.7.0"
 
 STATE_IDLE = "idle"
 STATE_LOADING = "loading"
 STATE_RUNNING = "running"
 STATE_ERROR = "error"
 STATE_INVALID = "invalid"
+STATE_STOPPED = "stopped"
 
 
 class Extension:
@@ -310,9 +311,34 @@ class Kernel:
         ext = self.exts.get(ext_id)
         if ext is None:
             return None
+        # stopped 是看门狗/用户主动停的结果，不是「还没加载」。
+        # 页面访问不能把它惰性拉起来，否则「不自动重启」只是句空话。
+        if ext.state == STATE_STOPPED:
+            return ext
         if ext.state == STATE_IDLE:
             return self.load(ext_id)
         return ext
+
+    def stop_ext(self, ext_id: str, reason: str = "", detail: str = "") -> bool:
+        """把正在运行的扩展停掉并标记 stopped。看门狗超时与手动停止共用。
+
+        与 unload 的区别只有一个：状态。unload 回到 idle（下次访问惰性加载），
+        stop 回到 stopped（只认手动 load/reload/enable）。
+        """
+        with self._lock:
+            ext = self.exts.get(ext_id)
+            if ext is None:
+                return False
+            if ext.state in (STATE_STOPPED, STATE_IDLE, STATE_INVALID):
+                return False
+
+            self._unload_locked(ext_id)
+            ext.state = STATE_STOPPED
+            ext.error = reason or "已停止"
+            ext.error_detail = detail or None
+            self._save_state()
+            ext.log.error(f"扩展已停止：{ext.error}")
+            return True
 
     # ---- 卸载 ----
 
@@ -468,11 +494,13 @@ class Kernel:
         running = sum(1 for e in self.exts.values() if e.state == STATE_RUNNING)
         failed = sum(1 for e in self.exts.values() if e.state == STATE_ERROR)
         invalid = sum(1 for e in self.exts.values() if e.state == STATE_INVALID)
+        stopped = sum(1 for e in self.exts.values() if e.state == STATE_STOPPED)
         return {
             "total": len(self.exts),
             "running": running,
             "failed": failed,
             "invalid": invalid,
+            "stopped": stopped,
             "loadCount": self.load_count,
             "errorCount": self.error_count,
             "pluginsDir": str(self.plugins_dir),

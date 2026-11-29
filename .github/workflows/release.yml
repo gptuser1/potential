@@ -2,7 +2,7 @@ name: Build APK
 
 # 触发方式：
 #   - 手动：Actions → Build APK → Run workflow（可填 tag，留空则更新 ci-latest）
-#   - 打 tag：git tag v0.6.0 && git push origin v0.6.0
+#   - 打 tag：git tag v0.7.0 && git push origin v0.7.0
 #
 # 产物同时出现在两处：
 #   1. Release（方便手机直接下载）
@@ -96,6 +96,7 @@ jobs:
           python tests/test_b4.py
           python tests/test_b5.py
           python tests/test_b6.py
+          python tests/test_b7.py
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
@@ -170,7 +171,7 @@ jobs:
 
           - Version: ${VERSION} (versionCode ${CODE})
           - Commit: ${GITHUB_SHA}
-          - Tests: 208 sandbox assertions passed
+          - Tests: sandbox suites test_b35 / test_b4 / test_b5 / test_b6 / test_b7 passed
           - Signature: shared debug keystore, installable over previous builds
           - SHA-256: \`$(cut -d' ' -f1 "$ASSET.sha256")\`
 

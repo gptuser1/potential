@@ -133,6 +133,10 @@ def overview(kernel) -> dict:
     store_bytes = sum(
         _size(Path(kernel.data_dir) / ("store.db" + s)) for s in ("", "-wal", "-shm")
     )
+    # WebView 的缓存不在 filesDir 里，而在它的父目录：/data/data/<pkg>/app_webview。
+    # 清理由 Kotlin 侧的 WebStorage / CookieManager / 目录删除完成，这里只统计。
+    webview_dir = Path(kernel.data_dir).parent / "app_webview"
+    webview_bytes = _size(webview_dir)
 
     code_total = sum(e["code"] for e in exts)
     data_total = sum(e["data"] for e in exts) + sum(o["bytes"] for o in orphans)
@@ -147,7 +151,15 @@ def overview(kernel) -> dict:
 
     return {
         "ok": True,
-        "total": code_total + data_total + log_total + backup_bytes + tmp_bytes + store_bytes,
+        "total": (
+            code_total
+            + data_total
+            + log_total
+            + backup_bytes
+            + tmp_bytes
+            + store_bytes
+            + webview_bytes
+        ),
         "parts": {
             "code": code_total,
             "data": data_total,
@@ -155,12 +167,18 @@ def overview(kernel) -> dict:
             "backup": backup_bytes,
             "tmp": tmp_bytes,
             "store": store_bytes,
+            "webview": webview_bytes,
         },
         "exts": exts,
         "orphans": orphans,
         "orphanLogs": orphan_logs,
         "backup": {"count": backup_count, "bytes": backup_bytes},
         "tmp": {"bytes": tmp_bytes},
+        "webview": {
+            "bytes": webview_bytes,
+            "path": str(webview_dir),
+            "over200MB": webview_bytes > 200 * 1024 * 1024,
+        },
         "kernelLog": {"bytes": kernel_log},
         "disk": disk,
         "paths": {

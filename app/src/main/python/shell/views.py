@@ -327,9 +327,9 @@ function rgba(hex, a){
   return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;
 }
 
-const STATE_TXT = {running:'已加载', idle:'未加载', error:'出错', invalid:'配置无效'};
-const DOT_CLS = {running:'ok', error:'bad', invalid:'warn'};
-const BADGE_CLS = {running:'ok', error:'bad', invalid:'warn'};
+const STATE_TXT = {running:'已加载', idle:'未加载', error:'出错', invalid:'配置无效', stopped:'已停止'};
+const DOT_CLS = {running:'ok', error:'bad', invalid:'warn', stopped:'warn'};
+const BADGE_CLS = {running:'ok', error:'bad', invalid:'warn', stopped:'warn'};
 
 let DATA = window.__BOOT__ || {exts: [], desktop: {order: [], hidden: []}};
 let EDITING = false;
@@ -407,6 +407,7 @@ function render(){
     offAll ? '扩展已全局禁用' : `${s.total || 0} 个扩展`,
     offAll ? null : `${s.running || 0} 已加载`,
     !offAll && s.failed ? `${s.failed} 失败` : null,
+    !offAll && s.stopped ? `${s.stopped} 已停止` : null,
   ].filter(Boolean).map(x => `<span>${x}</span>`).join('');
 
   if(offAll){
@@ -646,6 +647,8 @@ function openMain(){
     menuRow('存储', '占用与清理', 'closeMenu();showStore()'),
     menuRow('通信拓扑', '服务与订阅', 'closeMenu();showTopo()'),
     '<div class="msep"></div>',
+    menuRow('重启运行时', '重建内核与扩展', 'closeMenu();restartRuntime()'),
+    '<div class="msep"></div>',
     menuRow(EDITING ? '完成编辑' : '编辑桌面', '拖动排序、移除图标',
       `closeMenu();toggleEdit(${EDITING ? 'false' : 'true'})`),
   ];
@@ -855,7 +858,7 @@ window.__importResult = async function(d){
 
 // ---------------------------------------------------------------- 管理页
 
-let MANAGE = {sort: 'size', usage: {}};
+let MANAGE = {sort: 'size', usage: {}, webview: {bytes: 0}};
 
 function openManage(){
   $('#manage').classList.add('on');
@@ -873,6 +876,7 @@ async function manageLoad(btn){
     const usage = {};
     (st.exts || []).forEach(x => { usage[x.id] = x; });
     MANAGE.usage = usage;
+    MANAGE.webview = st.webview || {bytes: 0};
     render();
     renderManage();
   }catch(e){
@@ -958,6 +962,22 @@ function renderManage(){
       </div>
       <div class="snote" id="bkOut"></div>
     </div>
+    <div class="sh"><span>稳定性</span><em>重启与缓存</em></div>
+    <div class="srow">
+      <div class="shd"><b>重启运行时</b><span>约 2–3 秒</span></div>
+      <div class="smeta">销毁 Python 解释器与 WebView 后重新启动，按上次运行集合加载扩展；
+        未保存的页面状态会丢失</div>
+      <div class="sacts">
+        <button class="danger"
+          onclick="confirmAct(this,'确认重启',() => restartRuntime())">重启</button>
+      </div>
+    </div>
+    <div class="srow">
+      <div class="shd"><b>WebView 缓存</b><span>${fmt((MANAGE.webview || {}).bytes)}</span></div>
+      <div class="smeta">HTTP / Code Cache / DOM Storage / IndexedDB / Cookie${
+        (MANAGE.webview || {}).over200MB ? ' · 超过 200 MB，建议清理' : ''}</div>
+      <div class="sacts"><button onclick="clearWebview(this)">清理</button></div>
+    </div>
     <div class="snote">禁用是持久状态：重启后仍不会加载。删除扩展默认保留数据，
       可在「存储 → 残留数据」里彻底清掉。</div>
   `;
@@ -1006,6 +1026,40 @@ async function delExtManage(id, btn){
   }catch(e){ toast('删除失败：' + e.message, 3200); }
   finally{ btn && (btn.disabled = false); }
 }
+
+// ---------------------------------------------------------------- 稳定性
+
+/** 进程级重启：Python.start 一个进程只允许一次，所以只能重启整个进程。 */
+function restartRuntime(){
+  if(window.Shell && window.Shell.restartKernel){
+    toast('正在重启内核…', 4000);
+    try{ window.Shell.restartKernel(); }
+    catch(e){ toast('重启失败：' + e.message, 3600); }
+  }else{
+    toast('浏览器调试环境不支持重启运行时', 3000);
+  }
+}
+
+function clearWebview(btn){
+  if(window.Shell && window.Shell.clearWebCache){
+    btn && (btn.disabled = true);
+    toast('正在清理 WebView 缓存…', 3000);
+    try{ window.Shell.clearWebCache(); }
+    catch(e){
+      toast('清理失败：' + e.message, 3600);
+      btn && (btn.disabled = false);
+    }
+  }else{
+    toast('当前环境没有 WebView 缓存可清', 2800);
+  }
+}
+
+/** Kotlin 清完缓存后回调。重新拉一次数据，体积行才会归零。 */
+window.__webCacheCleared = function(d){
+  if(d) toast(`已清 WebView 缓存，释放 ${fmt(d.freed)}`, 2800);
+  if($('#store').classList.contains('on')) storeLoad();
+  if($('#manage').classList.contains('on')) manageLoad();
+};
 
 function openNew(){
   $('#newExt').classList.add('on');
@@ -1247,7 +1301,11 @@ function renderStore(d){
   }).join('') : '<div class="snote">还没有扩展。</div>';
 
   const clean = [];
-  if(cacheAll) clean.push(crow('全部缓存', cacheAll, '各扩展 cache/ 里可再生的文件', "wipe('caches', this)"));
+  if(cacheAll) clean.push(crow('扩展缓存', cacheAll, '各扩展 cache/ 里可再生的文件', "wipe('caches', this)"));
+  if(d.webview && d.webview.bytes) clean.push(crow('WebView 缓存', d.webview.bytes,
+    (d.webview.over200MB ? '超过 200 MB，建议清理 · ' : '') +
+    'HTTP / Code Cache / DOM Storage / IndexedDB / Cookie',
+    "clearWebview(this)"));
   if(d.tmp && d.tmp.bytes) clean.push(crow('临时文件', d.tmp.bytes, '导入 zip 的解压残留，启动时也会自动清', "wipe('tmp', this)"));
   if(d.backup && d.backup.count) clean.push(crow('安装备份', d.backup.bytes,
     `${d.backup.count} 个文件 · 每个扩展保留最近 10 次`, "wipe('backups', this)"));
@@ -1271,6 +1329,7 @@ function renderStore(d){
       <span>备份 ${fmt(parts.backup)}</span>
       <span>临时 ${fmt(parts.tmp)}</span>
       <span>共享 ${fmt(parts.store)}</span>
+      <span>WebView ${fmt(parts.webview)}</span>
     </div>
     <div class="sh"><span>扩展</span><em>危险操作点两下</em></div>
     ${rows}
@@ -1615,6 +1674,20 @@ def disabled_page(ext_id: str, name: str = "", global_off: bool = False) -> str:
 <a class="back" href="/">返回桌面</a>
 <p style="margin-top:14px;font-size:12px">在桌面右上角「⋯ → 管理扩展」里重新启用。</p>"""
     return _shell(f"{ext_id} · 已禁用", body)
+
+
+def stopped_page(ext_id: str, reason: str = "") -> str:
+    import html as _html
+
+    body = f"""
+<h1>扩展已停止</h1>
+<p>看门狗中断了这次调用：单次执行超过时限，扩展被标记为 <code>stopped</code>，
+不会自动重启。修好代码后再手动加载。</p>
+<pre>{_html.escape(reason or "调用超时")}</pre>
+<button onclick="fetch('/api/exts/{ext_id}/reload',{{method:'POST'}})
+  .then(()=>location.reload())">重新加载</button>
+<a class="back" href="/">返回桌面</a>"""
+    return _shell(f"{ext_id} · 已停止", body)
 
 
 def not_found_page(ext_id: str) -> str:

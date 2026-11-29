@@ -18,6 +18,8 @@ import threading
 import time
 import traceback
 
+from . import watchdog
+
 MAX_QUEUE = 1024
 
 
@@ -175,9 +177,21 @@ class Bus:
 
             for sub in subs:
                 try:
-                    sub.fn(ev["payload"])
+                    # 一个订阅者死循环不能把派发线程赔进去：看门狗超时后
+                    # 注入 CallTimeout，这里接住，队列继续派发给下一个人。
+                    watchdog.call(
+                        sub.owner,
+                        lambda: sub.fn(ev["payload"]),
+                        what=f"bus {ev['topic']}",
+                    )
                     self.delivered += 1
-                except Exception:
+                except watchdog.CallTimeout:
+                    self.failed += 1
+                    if self._log:
+                        self._log.error(
+                            f"bus 订阅者 {sub.owner} 处理 {ev['topic']} 超时，已被看门狗停止"
+                        )
+                except BaseException:
                     self.failed += 1
                     if self._log:
                         self._log.error(

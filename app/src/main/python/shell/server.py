@@ -14,8 +14,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
 from . import manifest as mf
-from . import routes, views
-from .loader import kernel, STATE_INVALID, STATE_RUNNING
+from . import routes, views, watchdog
+from .loader import kernel, STATE_INVALID, STATE_RUNNING, STATE_STOPPED
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
@@ -492,13 +492,19 @@ def _cards(k) -> list:
             if handler is None:
                 row["error"] = f"没有注册 {path}"
             else:
-                data = routes.call(handler, params, {}, None, b"", {}, "GET", path)
+                data = watchdog.call(
+                    ext.id,
+                    lambda: routes.call(handler, params, {}, None, b"", {}, "GET", path),
+                    what=f"card {path}",
+                )
                 if isinstance(data, dict):
                     for key in ("value", "hint", "title"):
                         if key in data:
                             row[key] = data[key]
                 elif data is not None:
                     row["value"] = str(data)
+        except watchdog.CallTimeout:
+            row["error"] = "卡片调用超时，扩展已停止"
         except Exception as e:
             row["error"] = f"{type(e).__name__}: {e}"
         out.append(row)
@@ -532,6 +538,7 @@ def _state() -> dict:
         "stats": k.stats(),
         "ports": ports.get().stats(),
         "tasks": sched.get().count(),
+        "watchdog": watchdog.stats(),
         "uptime": round(_now() - k.started_at, 1),
     }
 
@@ -603,6 +610,14 @@ def _ext(method, parts, qs, body, headers) -> Response:
             NO_STORE,
         )
 
+    if ext.state == STATE_STOPPED:
+        return Response(
+            503,
+            views.stopped_page(ext_id, ext.error or "调用超时，扩展已停止"),
+            "text/html; charset=utf-8",
+            NO_STORE,
+        )
+
     if ext.state == "error":
         return Response(
             503,
@@ -646,8 +661,30 @@ def _ext_api(k, ext, method, rest, qs, body, headers) -> Response:
             parsed = None
 
     try:
-        result = routes.call(
-            handler, params, query, parsed, body, headers, method, route_path
+        result = watchdog.call(
+            ext.id,
+            lambda: routes.call(
+                handler, params, query, parsed, body, headers, method, route_path
+            ),
+            what=f"{method} {route_path}",
+        )
+    except watchdog.CallTimeout:
+        # 504 而不是 500：调用没跑完，问题在扩展，不在路由表。
+        # 监控线程已经在停这个扩展，页面刷新后会看到 stopped 的说明页。
+        ext.log.error(
+            f"调用超时被看门狗中断 {method} {route_path}，扩展已标记 stopped"
+        )
+        return json_response(
+            {
+                "ok": False,
+                "error": (
+                    f"调用超过 {watchdog.get().default_timeout:g}s，"
+                    "扩展已被停止；可在管理页手动重新加载"
+                ),
+                "state": STATE_STOPPED,
+                "timeout": True,
+            },
+            504,
         )
     except TypeError as e:
         # 参数接线错误要说清楚是哪个参数，否则扩展作者只能猜

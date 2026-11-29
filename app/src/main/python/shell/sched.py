@@ -23,6 +23,8 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
+from . import watchdog
+
 MAX_WORKERS = 4
 TICK = 0.5
 LATE_LIMIT = 60.0  # 落后超过这么多秒就跳过本次
@@ -355,8 +357,20 @@ class Scheduler:
 
     def _run(self, job: Job):
         try:
-            job.fn()
-        except Exception as e:
+            # 定时任务在固定 4 个线程的池里跑，一个死循环会永久占住一格；
+            # 看门狗超时后注入 CallTimeout，池线程回收，扩展被标记 stopped。
+            watchdog.call(
+                job.owner, job.fn, what=f"task {job.name or job.id}"
+            )
+        except watchdog.CallTimeout:
+            job.errors += 1
+            job.last_error = "调用超时"
+            if self._log:
+                self._log.error(
+                    f"任务 {job.name or job.id} 超过 "
+                    f"{watchdog.get().default_timeout:g}s，已被看门狗中断"
+                )
+        except BaseException as e:
             job.errors += 1
             job.last_error = f"{type(e).__name__}: {e}"
             if self._log:

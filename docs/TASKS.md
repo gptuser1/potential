@@ -3,7 +3,7 @@
 版本：v1.1
 日期：2026-11-29
 对应规格：SPEC.md v0.11
-状态：B1–B6 已完成（B6 沙箱验证，真机待验）；下一步 B7。进度明细见 `PROGRESS.md`。
+状态：B1–B7 已完成（B6 / B7 沙箱验证，真机待验）；下一步 B8。进度明细见 `PROGRESS.md`。
 
 ---
 
@@ -48,9 +48,9 @@
 | **B3.5** | 存储管理（T6.3 提前） | 4 | 1 | 手机上能看见占用、能清干净 | ✅ |
 | **B4** | 扩展能对话 | 4 | 2–3 | 两个扩展通过总线与服务协作 | ✅ |
 | **B5** | 桌面成形 | 6 | 3–4 | 图标宫格、固定、快捷方式、卡片 | ✅ |
-| **B6** | 管理与投放 | 6 | 2–3 | 开关、卸载、备份、回滚、App 内改代码 | ⏳ 下一步 |
-| **B7** | 稳定性 | 5 | 2–3 | 死循环不拖垮全局，缓存可清，可重启 | ⬜ |
-| **B8** | 交付 | 4 | 1–2 | 签名版、示例扩展、安装说明 | ⬜ |
+| **B6** | 管理与投放 | 6 | 2–3 | 开关、卸载、备份、回滚、App 内改代码 | ✅ |
+| **B7** | 稳定性 | 5 | 2–3 | 死循环不拖垮全局，缓存可清，可重启 | ✅ 沙箱验证 |
+| **B8** | 交付 | 4 | 1–2 | 签名版、示例扩展、安装说明 | ⏳ 下一步 |
 
 > "轮次"= 一次构建 + 一次真机验证的循环。实际日历时间取决于反馈速度，不取决于代码量。
 
@@ -130,7 +130,7 @@
 | T3.7 | `ctx.route` **补全**：路径参数 `/x/{id}`、POST 请求体解析、自定义状态码 | T3.0 | 扩展后端可写复杂接口 | 你：带参数的接口可调 | FR-5.4 |
 | T3.8 | `ctx.port`：31001–31999 区间内申请/释放/登记，包装 `socket.bind` 审计越界 | T3.0 | 端口不互踩 | 我：单测冲突顺延；你：管理页看到占用 | FR-12.2–12.6 |
 
-**T3.6 的边界**：v1 只做进程内调度 + 前台 Service。进程被杀后，任务在下次启动时恢复，错过的触发不补跑。真正的后台可靠性要等 B7 接 WorkManager，且只对"日级"任务有效。
+**T3.6 的边界**：v1 只做进程内调度 + 前台 Service。进程被杀后，任务在下次启动时恢复，错过的触发不补跑。真正的后台可靠性要等后续批次接 WorkManager，且只对"日级"任务有效。
 
 **T3.3 的边界**：不提供 ORM，只给 `sqlite3` 连接和 `execute / executemany / query` 三个薄封装。扩展自己写 SQL。
 
@@ -292,6 +292,22 @@
 | T7.3 | **缓存清理**：HTTP / Code Cache / DOM Storage / IndexedDB / Cookie 全覆盖 | T1.4 | 空间可控 | 你：清理后目录归零 | FR-9.8 / FR-9.9 |
 | T7.4 | **禁用缓存**：`no-store` 响应头 + `LOAD_NO_CACHE` | T1.4 | 改完即见 | 你：不再遇到"改了没生效" | FR-9.7 |
 | T7.5 | **冷启动优化**：启动图、Python 预热、桌面优先渲染 | T5.1 | 打开就可用 | 你：无明显白屏 | NFR-2 / FR-9.2 |
+
+**B7 落地情况**
+
+| 任务 | 结果 |
+|---|---|
+| T7.1 看门狗 | 新增 `shell/watchdog.py`：按线程登记截止时间，监控线程每 50 ms 扫描；超时 dump 调用栈并用 `PyThreadState_SetAsyncExc` 注入 `CallTimeout`（继承 `BaseException`，`except Exception` 接不住）。覆盖扩展 HTTP handler、总线订阅者、定时任务、桌面卡片；超时后 `loader.stop_ext` 执行 teardown、撤销注册、摘模块，状态标记 `stopped`，`ensure_loaded` 不再惰性拉起，只认手动 load / reload / enable。HTTP 返回 504，页面显示停止原因与「重新加载」。默认 5 s，测试可调 |
+| T7.2 重启运行时 | `Python.start()` 一个进程只能调一次，真正的「销毁解释器」只能重启进程：桥 `Shell.restartKernel()` → `Intent.makeRestartActivityTask` + `exit(0)`，新进程重新走 Python 初始化与 restore。管理页与主菜单各有入口（双点确认） |
+| T7.3 缓存清理 | `/api/storage` 新增 `app_webview` 体积（`filesDir` 的父目录）与 200 MB 阈值；桥 `Shell.clearWebCache()` 销毁扩展 WebView，调 `WebStorage.deleteAllData` / `CookieManager.removeAllCookies` / `WebViewDatabase.clearFormData` / `clearCache`，再 best-effort 删除 `app_webview` 内容并回报释放量。存储页与管理页都有入口 |
+| T7.4 禁用缓存 | 审计所有出口（首页、API、静态资源、错误页、413）均带 `Cache-Control: no-store`；WebView 保持 `LOAD_NO_CACHE`；补测试断言 10 类响应与「无 ETag / Last-Modified」 |
+| T7.5 冷启动 | 原生启动图覆盖 Python 启动阶段，首个页面 `onPageFinished` 淡出，20 s 兜底；`ShellApp` 在进程创建时预热 Python；记录 WebView 版本与「startup Nms」；HTTP 先起、扩展恢复后置 |
+
+**三个边界与偏差**
+
+1. **看门狗只覆盖「一次已注册的扩展调用」**。`setup()` 死循环不中断：加载锁正被那个线程持有，从外部停它会让加载状态更难收敛。阻塞在 C 扩展里的线程也只能等回到字节码，这是 CPython 异步异常的语义。
+2. **重启是进程级**。Chaquopy 不支持同一进程二次 `Python.start()`；进程重启换来的是「解释器、WebView、静态状态全部归零」，代价是重启期间约 1–2 秒的启动图。
+3. **`app_webview` 删除是 best effort**。官方 API 先清一遍，再删目录内容；渲染进程仍握着的个别文件可能残留，页面会重新拉取最新体积而不是假设归零。
 
 ---
 

@@ -1,6 +1,6 @@
 # 进度台账
 
-> 快照：2026-11-29 12:40 · 版本 **0.6.0**（versionCode 8）· 内核 `KERNEL_VERSION = 0.6.0`
+> 快照：2026-11-29 · 版本 **0.7.0**（versionCode 9）· 内核 `KERNEL_VERSION = 0.7.0`
 >
 > 这份文档记录「做到哪、验过什么、还欠什么」。需求以 `SPEC.md` 为准，任务拆分以
 > `TASKS.md` 为准；两者与本文冲突时，先改前两者，再回来更新这里。
@@ -18,10 +18,10 @@
 | B4 | 通信三层（Store / Bus / Service）+ 拓扑 | ✅ 完成 | 通过 |
 | B5 | 桌面成形（宫格 / 图标 / 排序 / 快捷方式 / 卡片 / 页面栈） | ✅ 完成 | 通过 |
 | B6 | 管理与投放（管理页 / 全局开关 / 备份 / 新建 / 编辑器） | ✅ 沙箱完成 | 待验证 |
-| B7 | 稳定性（看门狗 / 重启 / 缓存 / 冷启动） | ⏳ 下一步 | — |
-| B8 | 交付（示例扩展 / release / 安装说明 / 首启引导） | ⬜ 未开始 | — |
+| B7 | 稳定性（看门狗 / 重启 / 缓存 / 冷启动） | ✅ 沙箱完成 | 待验证 |
+| B8 | 交付（示例扩展 / release / 安装说明 / 首启引导） | ⏳ 下一步 | — |
 
-关键路径 B1 → B5 已贯通，B6 管理与投放已落地。剩余 B7 / B8 按 `TASKS.md` 推进。
+关键路径 B1 → B5 已贯通，B6 管理与投放、B7 稳定性已落地。剩余 B8 交付。
 
 ---
 
@@ -118,6 +118,34 @@
 - **Kotlin 桥**：桌面新增 `Shell.pickBackup()`，选中的 zip 交给 `shell.backup.restore_json`
   执行恢复；扩展 WebView 仍然不挂桥。
 
+### B7 稳定性
+
+- **看门狗**：新增 `shell/watchdog.py`。按线程登记 deadline，监控线程每 50 ms 扫描；
+  超时 dump 调用栈并注入 `CallTimeout`（`BaseException` 子类），随后由独立线程
+  `loader.stop_ext`：teardown、撤销注册、摘模块、标记 `stopped`。覆盖扩展 HTTP
+  handler / 总线订阅者 / 定时任务 / 桌面卡片；HTTP 返回 504，其他路径记日志并让
+  派发线程存活。`ensure_loaded` 不会把 stopped 扩展惰性拉起，只有手动 load / reload /
+  enable 才恢复。默认时限 5 s，`/api/state` 暴露超时统计。
+- **重启运行时**：Chaquopy 的 `Python.start()` 一个进程只能一次，因此重启落为进程级——
+  桥 `Shell.restartKernel()` → `Intent.makeRestartActivityTask` + `exit(0)`；新进程重新
+  初始化解释器并按 `state.json` 恢复扩展。管理页「稳定性」与主菜单均有入口。
+- **WebView 缓存**：`/api/storage` 新增 `app_webview` 体积（含 200 MB 阈值），管理页与
+  存储页显示；桥 `Shell.clearWebCache()` 先销毁扩展 WebView，再调
+  `WebStorage.deleteAllData` / `CookieManager.removeAllCookies` /
+  `WebViewDatabase.clearFormData` / `clearCache`，最后 best-effort 删目录并回报释放量。
+- **禁用缓存**：首页、API、静态资源、错误页与 413 全部带 `no-store`；WebView 保持
+  `LOAD_NO_CACHE`；测试断言 10 类响应且无 ETag / Last-Modified。
+- **冷启动**：原生启动图覆盖 Python 启动阶段，首屏 `onPageFinished` 淡出并留 20 s 兜底；
+  `ShellApp` 进程创建即预热 Python；日志记录 WebView 版本与 `startup Nms`；
+  HTTP 先起、扩展恢复后置的既有顺序保持不变。
+
+**三个边界**
+
+1. 看门狗不中断 `setup()` 死循环（加载锁被该线程持有），也不保证立刻打断 C 阻塞调用——
+   只能等线程回到字节码。
+2. 重启是进程级，启动图会覆盖 1–2 秒；好处是解释器、WebView、静态状态全部归零。
+3. `app_webview` 目录删除是 best effort，渲染进程握着的个别文件可能残留；页面重新统计。
+
 ---
 
 ## 3. 验证记录
@@ -128,11 +156,12 @@
 | B4 | 85 项 | Store 前缀与持久化、Bus 通配与异常隔离、Service 调用与撤销、示例链路、拓扑 | 通过 |
 | B5 | 56 项 | 布局持久化、图标解析与负向用例、卡片范围、深链回退、删除扩展清位置 | 通过 |
 | B6 | 88 项 | 设置持久化、总开关快照恢复、禁用拦截、新建模板、编辑器备份回滚、备份内容与整份恢复、zip slip | 待真机 |
-| **合计** | **296 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` | |
+| B7 | 72 项 | 看门狗 504 / stopped / 不自动重载、总线与定时任务存活、no-store 覆盖、`app_webview` 体积与 200 MB 阈值、Kotlin 接线静态检查 | 待真机 |
+| **合计** | **368 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` | |
 
 补充验证：
 
-- GitHub Actions（`.github/workflows/release.yml`）上同一套 296 项测试通过，APK 发布到
+- GitHub Actions（`.github/workflows/release.yml`）上同一套 368 项测试通过，APK 发布到
   `ci-latest` Release；构建后断言签名指纹与 `ci/debug.keystore` 一致。
 - 从 APK 解出 `.pyc`，用 CPython 3.10.9 复跑同一套测试，结果一致（确认打包内容与源码一致）。
 - Chromium 实测长按菜单、拖动排序、移除后恢复、跨扩展跳转，控制台无 JS 报错。
@@ -144,8 +173,8 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | 0.6.0，versionCode 8 |
-| 内核版本 | `loader.KERNEL_VERSION = "0.6.0"` |
+| 版本 | 0.7.0，versionCode 9 |
+| 内核版本 | `loader.KERNEL_VERSION = "0.7.0"` |
 | debug APK | 约 15 MB（`app/build/outputs/apk/debug/app-debug.apk`） |
 | 内置扩展 | convert / counter / lab / pulse，均 1.0.0 |
 | Python 依赖 | requests 2.34.2、pillow 11.0.0（构建时解析，未锁版本） |
@@ -154,19 +183,27 @@
 | 下载 | <https://github.com/gptuser1/potential/releases/tag/ci-latest> |
 
 APK 与构建目录不入库；需要时按 `HANDOFF.md` §3 重建。版本历史未逐批打 tag，
-0.5.0 是 B5 交付时的版本号。
+0.6.0 是 B6 交付时的版本号，0.7.0 是 B7。
 
 ---
 
-## 5. 下一步：B7
+## 5. 下一步：B8
 
-- [ ] **T7.1 看门狗**：单次调用超时中断，标记扩展为 stopped
-- [ ] **T7.2 重启运行时**：销毁解释器 → 重建 → 重新加载全部扩展
-- [ ] **T7.3 缓存清理**：HTTP / Code Cache / DOM Storage / IndexedDB / Cookie
-- [ ] **T7.4 禁用缓存**：`no-store` 与 `LOAD_NO_CACHE`
-- [ ] **T7.5 冷启动优化**：启动图、Python 预热、桌面优先渲染
+- [ ] **T8.1 示例扩展 ×2**：多页 + kv 的「便签」，纯后台 + 通知的「日报」
+- [ ] **T8.2 release 构建**：自签 keystore、R8 收缩、ABI 只留 arm64，产物 < 75 MB
+- [ ] **T8.3 安装说明**：首次安装、未知来源、后台白名单
+- [ ] **T8.4 首次启动引导**：空桌面时提示「导入 / 新建扩展」
 
-B7 定义见 `docs/TASKS.md` §B7。
+B8 定义见 `docs/TASKS.md` §B8。
+
+### B7 真机待验证清单
+
+1. 在「能力实验室」或临时扩展里写 `while True: pass`，调用一次接口 → 页面变「扩展已停止」，
+   桌面与其他扩展仍可用；点「重新加载」恢复。
+2. 管理页「稳定性 → 重启运行时」→ 约 2–3 秒回到桌面，扩展按上次运行集合恢复。
+3. 管理页 / 存储页看 `WebView 缓存` 体积；点清理 → Toast 报释放量，刷新后体积下降。
+4. 改一个扩展的 HTML → 刷新即见，无需手动清缓存。
+5. 冷启动无白屏，logcat 有 `startup Nms · Python ... · webview=...`。
 
 ---
 

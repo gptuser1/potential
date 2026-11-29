@@ -14,6 +14,7 @@ from shell import (
     service,
     settings,
     store,
+    watchdog,
 )
 
 _server = None
@@ -38,6 +39,10 @@ class _Handler(BaseHTTPRequestHandler):
         if n > MAX_BODY:
             self.send_response(413)
             self.send_header("Content-Length", "0")
+            # 与其他响应同一口径：任何一层都不交给 WebView 缓存
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
@@ -114,6 +119,9 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         platform.init(data_dir or ".", log=klog, force_sandbox=False)
         sched.init(klog)
         ports.init(klog)
+        # 看门狗要在扩展恢复之前就绪：restore 里任何一个慢 setup 之后的调用
+        # 都该受同一个时限约束。
+        watchdog.init(klog)
 
         # 桌面布局：用户拖出来的顺序，属于内核而不是任何扩展
         desktop.init(data_dir or ".", klog)
