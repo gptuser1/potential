@@ -20,6 +20,20 @@ android {
         }
     }
 
+    signingConfigs {
+        // 本地与 CI 共用仓库里的 debug 签名，保证新构建能覆盖安装、数据不丢。
+        // 这是公开的 debug key，不是发布密钥；release 签名在 B8 单独配。
+        getByName("debug") {
+            val shared = rootProject.file("ci/debug.keystore")
+            if (shared.exists()) {
+                storeFile = shared
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false

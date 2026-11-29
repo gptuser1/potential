@@ -99,6 +99,19 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      # 签名一旦漂移，手机上就会因为 signature mismatch 装不上。
+      # 这里把它变成构建失败，而不是等下载安装时才发现。
+      - name: Verify APK signature
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee certs.txt
+          EXPECTED="1b5bfe3c6b557c8b87a329d0f8176d7d921668a3fd86fbf756c1cb20d629f974"
+          grep -qi "$EXPECTED" certs.txt || {
+            echo "APK signature does not match ci/debug.keystore" >&2
+            exit 1
+          }
+
       - name: Collect artifact
         id: meta
         run: |
