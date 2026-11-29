@@ -7,8 +7,6 @@
 界面走 WebView + HTML，Python 起本地 HTTP 服务；内核提供 kv / fs / db / http / 通知 / 定时 /
 端口 / 总线 / 服务 / 共享存储，扩展通过 `ctx` 调用。
 
-![桌面](docs/screenshots/b5-home.png)
-
 ## 当前状态
 
 | 项 | 值 |
@@ -100,7 +98,6 @@ docs/
   SPEC.md                              需求规格（v0.10，唯一事实来源）
   TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
-  screenshots/                         B5 真机截图
 tests/                                 沙箱端到端测试（208 项）
 tools/dev_server.py                    电脑上直接跑内核
 .github/workflows/release.yml          CI：测试 → 构建 → 发 Release

@@ -113,7 +113,6 @@
 
 - 从 APK 解出 `.pyc`，用 CPython 3.10.9 复跑同一套测试，结果一致（确认打包内容与源码一致）。
 - Chromium 实测长按菜单、拖动排序、移除后恢复、跨扩展跳转，控制台无 JS 报错。
-- 截图：`docs/screenshots/b5-home.png`、`b5-menu.png`、`b5-edit.png`、`b5-jump.png`。
 
 ---
 
