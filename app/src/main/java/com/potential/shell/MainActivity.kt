@@ -177,7 +177,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (!ok || PyRuntime.port <= 0) {
-                    showError("内核没有起来", PyRuntime.statusLine())
+                    showError("内核启动失败", PyRuntime.statusLine())
                     return@runOnUiThread
                 }
                 restoreOrOpenDesk()
@@ -213,7 +213,7 @@ class MainActivity : AppCompatActivity() {
     /** 打开扩展。已经在栈里的复用（状态还在），不在的新建一个。 */
     private fun openExt(id: String, path: String = "/") {
         if (PyRuntime.port <= 0) {
-            showError("内核还没起来", "稍等一下再点，或者从菜单里重试")
+            showError("内核尚未就绪", "稍后重试，或从菜单重启")
             return
         }
 
@@ -693,7 +693,7 @@ class MainActivity : AppCompatActivity() {
         val freed = (before - after).coerceAtLeast(0L)
         Log.i(TAG, "webview cache cleared: before=$before after=$after freed=$freed")
         Toast.makeText(
-            this, "已清 WebView 缓存，释放 ${fmtBytes(freed)}", Toast.LENGTH_SHORT
+            this, "已清理 WebView 缓存，释放 ${fmtBytes(freed)}", Toast.LENGTH_SHORT
         ).show()
 
         if (PyRuntime.port > 0) desk.loadUrl("${base()}/")

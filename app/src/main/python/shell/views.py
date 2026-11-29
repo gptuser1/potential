@@ -377,7 +377,7 @@ function rgba(hex, a){
   return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;
 }
 
-const STATE_TXT = {running:'已加载', idle:'未加载', error:'出错', invalid:'配置无效', stopped:'已停止'};
+const STATE_TXT = {running:'运行中', idle:'未运行', error:'出错', invalid:'配置有误', stopped:'已停止'};
 const DOT_CLS = {running:'ok', error:'bad', invalid:'warn', stopped:'warn'};
 const BADGE_CLS = {running:'ok', error:'bad', invalid:'warn', stopped:'warn'};
 
@@ -455,7 +455,7 @@ function render(){
   $('#sub').innerHTML = [
     `内核 ${esc(DATA.kernel || '')}`,
     offAll ? '扩展已全局禁用' : `${s.total || 0} 个扩展`,
-    offAll ? null : `${s.running || 0} 已加载`,
+    offAll ? null : `${s.running || 0} 运行中`,
     !offAll && s.failed ? `${s.failed} 失败` : null,
     !offAll && s.stopped ? `${s.stopped} 已停止` : null,
   ].filter(Boolean).map(x => `<span>${x}</span>`).join('');
@@ -463,7 +463,7 @@ function render(){
   if(offAll){
     $('#desk').innerHTML = `<div class="empty">
       <b>扩展已全部禁用</b>
-      内核仍在运行，扩展不会加载、也不会后台执行<br>
+      内核仍在运行；扩展不会加载或后台执行<br>
       <button class="primary" style="margin-top:12px"
         onclick="openManage()">去管理页重新启用</button>
     </div>`;
@@ -473,9 +473,8 @@ function render(){
 
   if(!list.length){
     $('#desk').innerHTML = `<div class="empty">
-      <b>桌面是空的</b>
-      把扩展目录放进 <code>plugins/</code>，或从右上角导入 zip<br>
-      然后点「重扫」
+      <b>还没有扩展</b>
+      从扩展仓库获取，或导入 zip
     </div>`;
     return;
   }
@@ -665,12 +664,12 @@ function openMenu(id){
   rows.push('<div class="msep"></div>');
   if(e.enabled){
     if(e.state === 'running'){
-      rows.push(menuRow('停止运行', '退出内存', `closeMenu();stop_('${esc(id)}')`));
-      rows.push(menuRow('重载', e.loadMs ? `${e.loadMs}ms` : '', `closeMenu();reload_('${esc(id)}')`));
+      rows.push(menuRow('停止', '退出内存', `closeMenu();stop_('${esc(id)}')`));
+      rows.push(menuRow('重新加载', e.loadMs ? `${e.loadMs}ms` : '', `closeMenu();reload_('${esc(id)}')`));
     }else{
       rows.push(menuRow('加载', STATE_TXT[e.state] || e.state, `closeMenu();load_('${esc(id)}')`));
     }
-    rows.push(menuRow('禁用扩展', '不再自动加载', `closeMenu();disableExt('${esc(id)}')`));
+    rows.push(menuRow('禁用', '不再自动加载', `closeMenu();disableExt('${esc(id)}')`));
   }
   rows.push(menuRow('查看日志', '', `closeMenu();showLogs('${esc(id)}')`));
 
@@ -694,7 +693,7 @@ function openMain(){
   menuRow('扩展仓库', '从远端获取 / 更新扩展', 'closeMenu();openRepo()'),
     '<div class="msep"></div>',
     menuRow('导入 zip', '', 'closeMenu();doImport()'),
-    menuRow('重扫目录', '', 'closeMenu();refresh()'),
+    menuRow('重扫', '', 'closeMenu();refresh()'),
     '<div class="msep"></div>',
     menuRow('存储', '占用与清理', 'closeMenu();showStore()'),
     menuRow('通信拓扑', '服务与订阅', 'closeMenu();showTopo()'),
@@ -988,7 +987,7 @@ function renderManage(){
   $('#manageBody').innerHTML = `
     <div class="switch">
       <div class="txt">扩展总开关
-        <small>关闭后所有扩展下线，桌面只留内核入口</small></div>
+        <small>关闭后所有扩展停止运行，桌面只保留内核入口</small></div>
       <button class="${conf.extensionsEnabled ? 'on' : 'danger'}"
         onclick="setGlobal(${conf.extensionsEnabled ? 'false' : 'true'}, this)">
         ${conf.extensionsEnabled ? '已启用' : '已禁用'}</button>
@@ -1019,7 +1018,7 @@ function renderManage(){
     <div class="sh"><span>稳定性</span><em>重启与缓存</em></div>
     <div class="srow">
       <div class="shd"><b>重启运行时</b><span>约 2–3 秒</span></div>
-      <div class="smeta">销毁 Python 解释器与 WebView 后重新启动，按上次运行集合加载扩展；
+      <div class="smeta">重建 Python 解释器与 WebView，按上次运行集合加载；
         未保存的页面状态会丢失</div>
       <div class="sacts">
         <button class="danger"
@@ -1032,8 +1031,8 @@ function renderManage(){
         (MANAGE.webview || {}).over200MB ? ' · 超过 200 MB，建议清理' : ''}</div>
       <div class="sacts"><button onclick="clearWebview(this)">清理</button></div>
     </div>
-    <div class="snote">禁用是持久状态：重启后仍不会加载。删除扩展默认保留数据，
-      可在「存储 → 残留数据」里彻底清掉。</div>
+    <div class="snote">禁用是持久状态，重启后仍不加载；删除扩展默认保留数据，
+      可在「存储 → 残留数据」中彻底清除。</div>
   `;
 }
 
@@ -1119,7 +1118,7 @@ function openNew(){
   $('#newExt').classList.add('on');
   $('#newId').value = '';
   $('#newName').value = '';
-  $('#newMsg').textContent = 'id 用小写字母、数字、连字符；创建后可继续编辑代码。';
+  $('#newMsg').textContent = 'id 使用小写字母、数字、连字符；创建后可继续编辑代码。';
   setTimeout(() => $('#newId').focus(), 120);
 }
 function closeNew(){ $('#newExt').classList.remove('on'); }
@@ -1143,13 +1142,13 @@ async function createExt(btn){
 // ---------------------------------------------------------------- 引导创建
 
 const WZ_PERMS = [
-  ['net', '联网', 'ctx.http 发起 HTTP 请求'],
-  ['notify', '通知', 'ctx.notify 发系统通知'],
-  ['task', '定时任务', 'ctx.task 按间隔或 cron 执行'],
+  ['net', '联网', 'ctx.http 访问网络'],
+  ['notify', '通知', 'ctx.notify 发送系统通知'],
+  ['task', '定时任务', 'ctx.task 定时或周期执行'],
   ['port', '端口', 'ctx.port 申请 31001–31999'],
-  ['store', '共享 KV', 'ctx.store 读写跨扩展数据'],
+  ['store', '共享 KV', 'ctx.store 跨扩展读写'],
   ['bus', '事件总线', 'ctx.bus 发布 / 订阅事件'],
-  ['service', '服务调用', 'ctx.service 暴露同步能力'],
+  ['service', '服务调用', 'ctx.service 提供同步调用'],
 ];
 
 let WZ = null;
@@ -1212,13 +1211,13 @@ function wzErr(msg){
 
 function wzRenderBasic(){
   $('#wzBody').innerHTML = `
-    <label class="flabel" for="wzId">id（目录名，也用于深链）</label>
+    <label class="flabel" for="wzId">id（目录名 / 深链）</label>
     <input class="field" id="wzId" autocapitalize="off" autocorrect="off"
       spellcheck="false" placeholder="例如 weather" value="${esc(WZ.id)}">
     <label class="flabel" for="wzName">名称</label>
     <input class="field" id="wzName" placeholder="例如 天气" value="${esc(WZ.name)}">
-    <label class="flabel" for="wzDesc">一句话说明（可选）</label>
-    <input class="field" id="wzDesc" maxlength="200" placeholder="桌面上显示的一句话"
+    <label class="flabel" for="wzDesc">说明（可选）</label>
+    <input class="field" id="wzDesc" maxlength="200" placeholder="一句话说明"
       value="${esc(WZ.desc)}">
     <label class="flabel" for="wzColor">主题色</label>
     <div class="wzcolor">
@@ -1236,13 +1235,13 @@ function wzRenderBasic(){
     </div>
     <label class="wzchk">
       <input type="checkbox" id="wzCard" ${WZ.card ? 'checked' : ''}>
-      <span><b>桌面卡片</b><span>生成 /card 路由，在桌面显示一个数值</span></span>
+      <span><b>桌面卡片</b><span>生成 /card 路由，桌面显示数值</span></span>
     </label>
     <label class="wzchk" style="margin-top:7px">
       <input type="checkbox" id="wzWeb" ${WZ.web ? 'checked' : ''}>
-      <span><b>网页界面</b><span>生成 web/index.html；不勾选则只做后台能力</span></span>
+      <span><b>网页界面</b><span>生成 web/index.html；不勾选则仅后台运行</span></span>
     </label>
-    <div class="snote" style="margin-top:12px">创建后仍可在「编辑代码」里改入口、清单和页面。</div>
+    <div class="snote" style="margin-top:12px">创建后可在「编辑代码」中修改入口、清单和页面。</div>
   `;
   setTimeout(() => { const el = $('#wzId'); if(el) el.focus(); }, 60);
 }
@@ -1441,11 +1440,11 @@ let RP = {state: null, refreshing: false};
 async function openRepo(){
   $('#repo').classList.add('on');
   RP.state = null;
-  $('#repoBody').innerHTML = '<div class="snote">正在读取仓库配置…</div>';
+  $('#repoBody').innerHTML = '<div class="snote">读取仓库配置…</div>';
   try{
     RP.state = await api('/api/repo');
     if(!RP.state || !RP.state.ok || !RP.state.config){
-      throw new Error((RP.state && RP.state.error) || '仓库状态不完整');
+      throw new Error((RP.state && RP.state.error) || '仓库状态不完整，请重试');
     }
     repoRender();
     if(!RP.state.cache.ready) repoRefresh(null, true);
@@ -1461,7 +1460,7 @@ function repoRender(){
   if(!RP.state) return;
   if(!RP.state.config){
     $('#repoBody').innerHTML =
-      '<div class="snote">仓库状态不完整，请关闭后重新打开。</div>';
+      '<div class="snote">仓库状态不完整，请重试。</div>';
     return;
   }
   const st = RP.state;
@@ -1494,20 +1493,19 @@ function repoRender(){
       </div>
     </div>
     <div class="snote">
-      自定义镜像支持前缀（https://ghproxy.net/）或含 {url} 的模板。
-      留空时优先尝试：${esc(mirrors)}，最后直连。
+      自定义镜像支持前缀或含 {url} 的模板；留空时依次尝试：${esc(mirrors)}，最后直连。
     </div>
     <div class="sacts" style="margin:12px 0 10px">
       <button onclick="repoSave(this)">保存并刷新</button>
-      <button class="ghost" onclick="repoRefresh(this)">只刷新清单</button>
+      <button class="ghost" onclick="repoRefresh(this)">刷新清单</button>
     </div>
     <div class="snote" id="rpMsg">
       ${st.cache.ready
-        ? `清单更新于 ${esc(when)}，共 ${idx.extensions.length} 个扩展。`
-        : '还没有清单，正在尝试获取…'}
+        ? `更新于 ${esc(when)} · ${idx.extensions.length} 个扩展`
+        : '暂无清单，正在获取…'}
     </div>
     <div class="rpwarn" style="margin-top:12px">
-      扩展会以当前 App 的权限在本机执行 Python 代码。只获取你信任的仓库。
+      扩展会以当前 App 权限在本机执行 Python 代码，请只获取可信仓库。
     </div>
   `;
 
@@ -1518,7 +1516,7 @@ function repoRender(){
         <em>${idx.extensions.length} 个</em>
       </div>`;
     if(!idx.extensions.length){
-      html += '<div class="snote">仓库清单是空的。</div>';
+      html += '<div class="snote">仓库清单为空。</div>';
     }
     html += idx.extensions.map(e => {
       const cur = installed[e.id];
@@ -1568,11 +1566,11 @@ async function repoRefresh(btn, quiet){
   RP.refreshing = true;
   if(btn) btn.disabled = true;
   const msg = $('#rpMsg');
-  if(msg) msg.textContent = '正在通过镜像拉取清单…';
+  if(msg) msg.textContent = '正在获取清单…';
   try{
     const d = await post('/api/repo/refresh', {});
     if(!d || !d.ok || !d.config || !d.index){
-      throw new Error((d && d.error) || '清单响应不完整');
+      throw new Error((d && d.error) || '清单响应不完整，请重试');
     }
     if(RP.state && RP.state.config){
       RP.state = {
@@ -1584,7 +1582,7 @@ async function repoRefresh(btn, quiet){
       RP.state = await api('/api/repo');
     }
     repoRender();
-    if(!quiet) toast(`清单已更新：${d.index.extensions.length} 个扩展`, 2400);
+    if(!quiet) toast(`清单已更新 · ${d.index.extensions.length} 个扩展`, 2400);
   }catch(e){
     if($('#rpMsg')) $('#rpMsg').textContent = '刷新失败：' + e.message;
     if(!quiet) toast('刷新失败：' + e.message, 4200);
@@ -1604,7 +1602,7 @@ async function repoInstall(id, btn){
   try{
     const d = await post('/api/repo/install', {id});
     if(!d || !d.ok){
-      throw new Error((d && d.error) || '安装失败');
+      throw new Error((d && d.error) || '获取失败');
     }
     DATA = {...DATA, ...d};
     render();
@@ -1834,12 +1832,12 @@ function renderStore(d){
   }).join('') : '<div class="snote">还没有扩展。</div>';
 
   const clean = [];
-  if(cacheAll) clean.push(crow('扩展缓存', cacheAll, '各扩展 cache/ 里可再生的文件', "wipe('caches', this)"));
+  if(cacheAll) clean.push(crow('扩展缓存', cacheAll, '各扩展 cache/ 中的可再生文件', "wipe('caches', this)"));
   if(d.webview && d.webview.bytes) clean.push(crow('WebView 缓存', d.webview.bytes,
     (d.webview.over200MB ? '超过 200 MB，建议清理 · ' : '') +
     'HTTP / Code Cache / DOM Storage / IndexedDB / Cookie',
     "clearWebview(this)"));
-  if(d.tmp && d.tmp.bytes) clean.push(crow('临时文件', d.tmp.bytes, '导入 zip 的解压残留，启动时也会自动清', "wipe('tmp', this)"));
+  if(d.tmp && d.tmp.bytes) clean.push(crow('临时文件', d.tmp.bytes, '导入 zip 的解压残留，启动时自动清理', "wipe('tmp', this)"));
   if(d.backup && d.backup.count) clean.push(crow('安装备份', d.backup.bytes,
     `${d.backup.count} 个文件 · 每个扩展保留最近 10 次`, "wipe('backups', this)"));
   if(d.orphans && d.orphans.length) clean.push(crow('残留数据', orphanBytes,
@@ -1864,14 +1862,14 @@ function renderStore(d){
       <span>共享 ${fmt(parts.store)}</span>
       <span>WebView ${fmt(parts.webview)}</span>
     </div>
-    <div class="sh"><span>扩展</span><em>危险操作点两下</em></div>
+    <div class="sh"><span>扩展</span><em>危险操作需二次确认</em></div>
     ${rows}
-    <div class="sh"><span>可清理</span><em>${clean.length ? '' : '没有多余的东西'}</em></div>
+    <div class="sh"><span>可清理</span><em>${clean.length ? '' : '暂无'}</em></div>
     ${clean.join('')}
     <div class="sh"><span>位置</span></div>
     <div class="snote"><code>${paths}</code></div>
-    <div class="snote">清数据 = 删 kv.json、data.sqlite3、files/ 与 cache/，代码保留；
-      清缓存只删 cache/；删除扩展默认保留数据，之后可在「残留数据」里彻底清掉。</div>
+    <div class="snote">清数据会删除 kv.json、data.sqlite3、files/ 与 cache/，保留代码；
+      清缓存只删 cache/；删除扩展默认保留数据，可在「残留数据」中彻底清除。</div>
   `;
 }
 
@@ -1904,7 +1902,7 @@ async function delExt(id){
   try{
     const d = await api(`/api/exts/${id}?keepData=1`, {method: 'DELETE'});
     if(!d.ok){ toast(d.error || '删除失败', 3200); return; }
-    toast(`已删除 ${id}，数据保留在「残留数据」里`, 3200);
+    toast(`已删除 ${id}，数据保留在「残留数据」中`, 3200);
     await storeLoad();
     await load();
   }catch(e){ toast('删除失败：' + e.message, 3200); }
@@ -1937,18 +1935,18 @@ function renderTopo(d){
       <div class="shd"><b>${esc(x.name)}</b><span>${esc(x.owner)}</span></div>
       <div class="smeta">调用 ${x.calls || 0} 次${x.errors ? ` · ${x.errors} 次失败` : ''}</div>
       <div class="sparts">${(x.methods || []).map(m => `<span>${esc(m)}</span>`).join('') || '<span>可调用</span>'}</div>
-    </div>`).join('') : '<div class="snote">还没有扩展注册服务。</div>';
+    </div>`).join('') : '<div class="snote">暂无服务。</div>';
 
   const subRows = subs.length ? subs.map(x => `
     <div class="srow">
       <div class="shd"><b>${esc(x.pattern)}</b><span>${x.count} 个订阅者</span></div>
       <div class="smeta">${esc((x.subs || []).join('、'))}</div>
-    </div>`).join('') : '<div class="snote">还没有扩展订阅事件。</div>';
+    </div>`).join('') : '<div class="snote">暂无订阅。</div>';
 
   const storeRows = owners.length ? owners.map(x => `
     <div class="srow">
       <div class="shd"><b>${esc(x.owner)}</b><span>${x.keys} 个 · ${fmt(x.bytes)}</span></div>
-    </div>`).join('') : '<div class="snote">共享存储是空的。</div>';
+    </div>`).join('') : '<div class="snote">暂无共享数据。</div>';
 
   $('#topoBody').innerHTML = `
     <div class="stot"><b>${svc.length}</b><span>个服务 · ${subCount} 条订阅</span></div>
@@ -1961,12 +1959,12 @@ function renderTopo(d){
     </div>
     <div class="sh"><span>服务</span><em>谁提供，谁能调</em></div>
     ${svcRows}
-    <div class="sh"><span>订阅</span><em>topic 模式 → 订阅者</em></div>
+    <div class="sh"><span>订阅</span><em>topic → 订阅者</em></div>
     ${subRows}
     <div class="sh"><span>共享存储</span><em>${st.keys || 0} 个键 · ${fmt(st.bytes)}</em></div>
     ${storeRows}
-    <div class="snote">服务是同步调用，订阅是异步通知；共享存储持久化，重启后仍在。
-      删除扩展后，它的订阅和服务会自动撤销；共享键在「清数据」时一并删除。</div>
+    <div class="snote">服务为同步调用，订阅为异步通知；共享存储持久化。
+      删除扩展会撤销其服务与订阅，共享键在清数据时删除。</div>
   `;
 }
 
@@ -2194,12 +2192,12 @@ def broken_page(ext_id: str, message: str, detail: str = "") -> str:
 
     tail = detail[-1800:] if detail else ""
     body = f"""
-<h1>扩展无法加载</h1>
-<p><code>{ext_id}</code> 的配置或代码有问题</p>
+<h1>扩展加载失败</h1>
+<p><code>{ext_id}</code> 的配置或代码有误</p>
 <pre>{_html.escape(message)}
 {_html.escape(tail) if tail else ''}</pre>
 <button onclick="fetch('/api/exts/{ext_id}/reload',{{method:'POST'}})
-  .then(()=>location.reload())">重试</button>
+  .then(()=>location.reload())">重新加载</button>
 <a class="back" href="/">返回桌面</a>"""
     return _shell(f"{ext_id} · 出错", body)
 
@@ -2210,10 +2208,10 @@ def no_web_page(ext) -> str:
     reg_txt = "\n".join(f"  {k} × {v}" for k, v in regs.items()) or "  （无）"
     body = f"""
 <h1>{m.get('name', ext.id)}</h1>
-<p>这个扩展没有界面（manifest 未声明 web 字段），只在后台运行。</p>
+<p>这个扩展没有界面（manifest 未声明 web），只在后台运行。</p>
 <pre>状态  {ext.state}
 版本  {m.get('version', '?')}
-注册  {ext.load_ms} ms 完成
+加载  {ext.load_ms} ms
 {reg_txt}</pre>
 <a class="back" href="/">返回桌面</a>"""
     return _shell(m.get("name", ext.id), body)
@@ -2224,9 +2222,9 @@ def disabled_page(ext_id: str, name: str = "", global_off: bool = False) -> str:
 
     title = _html.escape(name or ext_id)
     why = (
-        "扩展总开关已关闭，所有扩展都不会运行。"
+        "扩展总开关已关闭，所有扩展停止运行。"
         if global_off
-        else "这个扩展已被单独禁用，不会加载，也不会在后台执行。"
+        else "这个扩展已被禁用，不会加载或后台执行。"
     )
     body = f"""
 <h1>{title} 已禁用</h1>
@@ -2234,7 +2232,7 @@ def disabled_page(ext_id: str, name: str = "", global_off: bool = False) -> str:
 <pre>id    {_html.escape(ext_id)}
 状态  disabled</pre>
 <a class="back" href="/">返回桌面</a>
-<p style="margin-top:14px;font-size:12px">在桌面右上角「⋯ → 管理扩展」里重新启用。</p>"""
+<p style="margin-top:14px;font-size:12px">在桌面右上角「⋯ → 管理扩展」中重新启用。</p>"""
     return _shell(f"{ext_id} · 已禁用", body)
 
 
@@ -2243,8 +2241,8 @@ def stopped_page(ext_id: str, reason: str = "") -> str:
 
     body = f"""
 <h1>扩展已停止</h1>
-<p>看门狗中断了这次调用：单次执行超过时限，扩展被标记为 <code>stopped</code>，
-不会自动重启。修好代码后再手动加载。</p>
+<p>看门狗因单次执行超时中断调用，扩展已标记为 <code>stopped</code>，
+不会自动重启；修复后请手动重新加载。</p>
 <pre>{_html.escape(reason or "调用超时")}</pre>
 <button onclick="fetch('/api/exts/{ext_id}/reload',{{method:'POST'}})
   .then(()=>location.reload())">重新加载</button>
@@ -2254,7 +2252,7 @@ def stopped_page(ext_id: str, reason: str = "") -> str:
 
 def not_found_page(ext_id: str) -> str:
     body = f"""
-<h1>没有这个扩展</h1>
-<p>在 <code>plugins/</code> 里找不到 <code>{ext_id}</code></p>
+<h1>未找到扩展</h1>
+<p>在 <code>plugins/</code> 中找不到 <code>{ext_id}</code></p>
 <a class="back" href="/">返回桌面</a>"""
     return _shell("未找到", body)

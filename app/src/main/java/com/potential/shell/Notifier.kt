@@ -38,7 +38,7 @@ object Notifier {
             val ch = NotificationChannel(
                 CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "扩展发出的提醒"
+                description = "扩展发出的通知"
                 setShowBadge(true)
             }
             nm.createNotificationChannel(ch)
