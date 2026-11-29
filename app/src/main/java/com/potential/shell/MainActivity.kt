@@ -427,16 +427,11 @@ class MainActivity : AppCompatActivity() {
             fileChooserCallback = filePathCallback
             val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
+                // 不按 accept 过滤：不同文件提供方对 CSV 的 MIME 不一致，
+                // 过滤后文件会被置灰；类型交给扩展自己校验。
                 type = "*/*"
                 if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                }
-                val mimes = fileChooserParams?.acceptTypes
-                    ?.map { it.trim() }
-                    ?.filter { it.contains("/") }
-                    .orEmpty()
-                if (mimes.isNotEmpty()) {
-                    putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
                 }
             }
             return try {
