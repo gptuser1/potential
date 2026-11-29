@@ -106,10 +106,11 @@
 - **禁用与总开关**：`settings.json` 保存 `extensionsEnabled` 与 `disabled`；
   禁用后扩展不加载、不被页面访问惰性拉起、重启不恢复；关闭总开关时记录运行快照并全部下线，
   重新打开按快照恢复；桌面只保留内核入口。
-- **新建扩展**：填写 id / 名称生成 `manifest.json` + `main.py` + `web/index.html`，
-  id 复用 `manifest.ID_RE` 校验，创建后自动扫描并加载。
-- **最小编辑器**：只允许入口 `.py` 与 `manifest.json`，单文件 512 KB 上限；
-  保存前整份备份到 `.backup/<id>/<stamp>/`（保留 10 份），保存后自动重载；
+- **新建扩展**：支持快速模板与引导创建。引导流程分步填写基本信息（说明 / 颜色 / 权限 /
+  卡片 / 是否要页面）、`main.py`、`index.html`，最后确认清单预览；服务端先校验 id、
+  Python 语法、`setup`、权限白名单再落盘，创建后自动扫描并加载。
+- **最小编辑器**：允许入口 `.py`、`manifest.json` 与清单声明的页面（如 `web/index.html`），
+  单文件 512 KB 上限；保存前整份备份到 `.backup/<id>/<stamp>/`（保留 10 份），保存后自动重载；
   改坏代码 / 清单会标红，可在编辑器里一键回滚。
 - **全量备份 / 恢复**：新增 `shell/backup.py`，打包 `plugins/`（去 `.backup`）、`extdata/`、
   `store.db`（SQLite backup API 取一致快照）、`desktop.json`、`state.json`、`settings.json`；
@@ -155,13 +156,13 @@
 | B3.5 | 67 项 | 统计口径、四类清理、删除保留/不保留、tmp、HTTP API、页面渲染 | 通过 |
 | B4 | 85 项 | Store 前缀与持久化、Bus 通配与异常隔离、Service 调用与撤销、示例链路、拓扑 | 通过 |
 | B5 | 56 项 | 布局持久化、图标解析与负向用例、卡片范围、深链回退、删除扩展清位置 | 通过 |
-| B6 | 94 项 | 设置持久化、总开关快照恢复、禁用拦截、新建模板、编辑器备份回滚、编辑页面、备份内容与整份恢复、zip slip | 待真机 |
+| B6 | 119 项 | 设置持久化、总开关快照恢复、禁用拦截、新建模板、引导创建、编辑器备份回滚、编辑页面、备份内容与整份恢复、zip slip | 待真机 |
 | B7 | 72 项 | 看门狗 504 / stopped / 不自动重载、总线与定时任务存活、no-store 覆盖、`app_webview` 体积与 200 MB 阈值、Kotlin 接线静态检查 | 待真机 |
-| **合计** | **374 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` | |
+| **合计** | **399 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` | |
 
 补充验证：
 
-- GitHub Actions（`.github/workflows/release.yml`）上同一套 374 项测试通过，APK 发布到
+- GitHub Actions（`.github/workflows/release.yml`）上同一套 399 项测试通过，APK 发布到
   `ci-latest` Release；构建后断言签名指纹与 `ci/debug.keystore` 一致。
 - 从 APK 解出 `.pyc`，用 CPython 3.10.9 复跑同一套测试，结果一致（确认打包内容与源码一致）。
 - Chromium 实测长按菜单、拖动排序、移除后恢复、跨扩展跳转，控制台无 JS 报错。

@@ -245,7 +245,16 @@ def _api(method, parts, qs, body, headers) -> Response:
             return error(400, "请求体必须是对象")
         try:
             res = importer.create_ext(
-                k, str(body_json.get("id") or ""), str(body_json.get("name") or "")
+                k,
+                str(body_json.get("id") or ""),
+                str(body_json.get("name") or ""),
+                description=str(body_json.get("description") or ""),
+                color=str(body_json.get("color") or ""),
+                permissions=body_json.get("permissions"),
+                main_text=body_json.get("main"),
+                web_text=body_json.get("html"),
+                with_web=body_json.get("web", True) is not False,
+                card=body_json.get("card") is True,
             )
         except importer.ImportError_ as e:
             return json_response({"ok": False, "error": str(e)}, 400)

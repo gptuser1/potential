@@ -312,6 +312,39 @@ pre{
   background:#0F1317;color:var(--text);font:inherit;margin:4px 0 12px;
 }
 .flabel{font-size:12px;color:var(--dim);display:block}
+.wstep{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+.wzbar{height:3px;background:var(--line);flex:0 0 auto}
+.wzbar i{display:block;height:100%;background:var(--accent);transition:width .2s}
+.wzfoot{
+  display:flex;align-items:center;gap:8px;flex:0 0 auto;
+  padding:10px 16px calc(14px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);
+}
+.wzfoot .grow{flex:1}
+.wzperms{display:flex;flex-direction:column;gap:7px;margin:4px 0 10px}
+.wzchk{
+  display:flex;align-items:flex-start;gap:9px;padding:9px 11px;
+  border:1px solid var(--line);border-radius:10px;background:#0F1317;
+  font-size:13px;
+}
+.wzchk input{margin:3px 0 0;accent-color:var(--accent)}
+.wzchk b{display:block;font-weight:550;font-size:13px}
+.wzchk span{display:block;color:var(--dim);font-size:11.5px;line-height:1.5;margin-top:1px}
+.wzcolor{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+.wzcolor input{width:48px;height:38px;padding:0;border:none;background:none}
+.wzcolor span{color:var(--dim);font-size:12px}
+.wzcode{margin:8px 0 0;min-height:38vh}
+.wzsum{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:4px 0 14px}
+.wzsum div{display:flex;gap:12px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px}
+.wzsum div:last-child{border-bottom:none}
+.wzsum span{color:var(--dim);min-width:72px}
+.wzsum b{font-weight:550;word-break:break-all}
+.wzpreview{
+  background:#0F1317;border:1px solid var(--line);border-radius:10px;
+  padding:11px 12px;margin:0 0 14px;max-height:30vh;overflow:auto;
+  font:11.5px/1.6 ui-monospace,Menlo,Consolas,monospace;color:#B9C4D0;
+  white-space:pre-wrap;word-break:break-word;
+}
 """
 
 
@@ -640,6 +673,7 @@ function openMain(){
   const rows = [
     menuRow('管理扩展', '启停 / 权限 / 体积 / 备份', 'closeMenu();openManage()'),
     menuRow('新建扩展', '生成模板', 'closeMenu();openNew()'),
+  menuRow('引导创建', '按步骤填清单、代码与页面', 'closeMenu();openWizard()'),
     '<div class="msep"></div>',
     menuRow('导入 zip', '', 'closeMenu();doImport()'),
     menuRow('重扫目录', '', 'closeMenu();refresh()'),
@@ -943,6 +977,7 @@ function renderManage(){
     </div>
     <div class="mgtop">
       <button class="primary" onclick="openNew()">新建扩展</button>
+      <button onclick="openWizard()">引导创建</button>
       <span class="grow"></span>
       <button class="ghost" onclick="setSort('size')">按体积</button>
       <button class="ghost" onclick="setSort('name')">按名称</button>
@@ -1084,6 +1119,300 @@ async function createExt(btn){
     await manageLoad();
   }catch(e){ $('#newMsg').textContent = '创建失败：' + e.message; }
   finally{ btn && (btn.disabled = false); }
+}
+
+// ---------------------------------------------------------------- 引导创建
+
+const WZ_PERMS = [
+  ['net', '联网', 'ctx.http 发起 HTTP 请求'],
+  ['notify', '通知', 'ctx.notify 发系统通知'],
+  ['task', '定时任务', 'ctx.task 按间隔或 cron 执行'],
+  ['port', '端口', 'ctx.port 申请 31001–31999'],
+  ['store', '共享 KV', 'ctx.store 读写跨扩展数据'],
+  ['bus', '事件总线', 'ctx.bus 发布 / 订阅事件'],
+  ['service', '服务调用', 'ctx.service 暴露同步能力'],
+];
+
+let WZ = null;
+
+function openWizard(){
+  WZ = {
+    step: 1, id: '', name: '', desc: '', color: '#4C8DFF',
+    perms: [], card: false, web: true, main: '', html: '',
+    mainDirty: false, htmlDirty: false,
+  };
+  $('#wizard').classList.add('on');
+  wzRender();
+}
+function closeWizard(){ $('#wizard').classList.remove('on'); WZ = null; }
+
+function wzSteps(){
+  return WZ.web
+    ? ['basic', 'main', 'html', 'confirm']
+    : ['basic', 'main', 'confirm'];
+}
+
+function wzRender(){
+  if(!WZ) return;
+  const steps = wzSteps();
+  if(WZ.step > steps.length) WZ.step = steps.length;
+  const key = steps[WZ.step - 1];
+  $('#wzStep').textContent = `${WZ.step} / ${steps.length}`;
+  $('#wzBar').style.width = (WZ.step / steps.length * 100).toFixed(1) + '%';
+  $('#wzBack').style.display = WZ.step === 1 ? 'none' : '';
+  $('#wzNext').style.display = key === 'confirm' ? 'none' : '';
+  $('#wzCreate').style.display = key === 'confirm' ? '' : 'none';
+  if(key === 'basic') wzRenderBasic();
+  else if(key === 'main') wzRenderMain();
+  else if(key === 'html') wzRenderHtml();
+  else wzRenderConfirm();
+}
+
+function wzRead(){
+  if(!WZ) return;
+  if($('#wzId')){
+    WZ.id = $('#wzId').value.trim();
+    WZ.name = $('#wzName').value.trim();
+    WZ.desc = $('#wzDesc').value.trim();
+    WZ.color = $('#wzColor').value || '#4C8DFF';
+    WZ.perms = [...document.querySelectorAll('#wzBody [data-perm]:checked')]
+      .map(x => x.dataset.perm);
+    WZ.card = $('#wzCard').checked;
+    WZ.web = $('#wzWeb').checked;
+  }
+  if($('#wzMain')) WZ.main = $('#wzMain').value;
+  if($('#wzHtml')) WZ.html = $('#wzHtml').value;
+}
+
+function wzErr(msg){
+  const el = $('#wzMsg');
+  if(el) el.textContent = msg;
+  else toast(msg, 3200);
+  return false;
+}
+
+function wzRenderBasic(){
+  $('#wzBody').innerHTML = `
+    <label class="flabel" for="wzId">id（目录名，也用于深链）</label>
+    <input class="field" id="wzId" autocapitalize="off" autocorrect="off"
+      spellcheck="false" placeholder="例如 weather" value="${esc(WZ.id)}">
+    <label class="flabel" for="wzName">名称</label>
+    <input class="field" id="wzName" placeholder="例如 天气" value="${esc(WZ.name)}">
+    <label class="flabel" for="wzDesc">一句话说明（可选）</label>
+    <input class="field" id="wzDesc" maxlength="200" placeholder="桌面上显示的一句话"
+      value="${esc(WZ.desc)}">
+    <label class="flabel" for="wzColor">主题色</label>
+    <div class="wzcolor">
+      <input type="color" id="wzColor" value="${esc(WZ.color)}">
+      <span>${esc(WZ.color)}</span>
+    </div>
+    <label class="flabel">需要的权限</label>
+    <div class="wzperms">
+      ${WZ_PERMS.map(([key, label, desc]) => `
+        <label class="wzchk">
+          <input type="checkbox" data-perm="${key}"
+            ${WZ.perms.includes(key) ? 'checked' : ''}>
+          <span><b>${label}</b><span>${desc}</span></span>
+        </label>`).join('')}
+    </div>
+    <label class="wzchk">
+      <input type="checkbox" id="wzCard" ${WZ.card ? 'checked' : ''}>
+      <span><b>桌面卡片</b><span>生成 /card 路由，在桌面显示一个数值</span></span>
+    </label>
+    <label class="wzchk" style="margin-top:7px">
+      <input type="checkbox" id="wzWeb" ${WZ.web ? 'checked' : ''}>
+      <span><b>网页界面</b><span>生成 web/index.html；不勾选则只做后台能力</span></span>
+    </label>
+    <div class="snote" style="margin-top:12px">创建后仍可在「编辑代码」里改入口、清单和页面。</div>
+  `;
+  setTimeout(() => { const el = $('#wzId'); if(el) el.focus(); }, 60);
+}
+
+function wzMainTemplate(){
+  const nameLit = JSON.stringify(WZ.name || '未命名');
+  const lines = [
+    '# Generated by Potential.',
+    '',
+    '',
+    'def setup(ctx):',
+    '    def info():',
+    `        return {"ok": True, "name": ${nameLit}}`,
+    '',
+    '    ctx.route.get("/info", info)',
+  ];
+  if(WZ.card){
+    lines.push(
+      '',
+      '    def card():',
+      '        return {"value": "—", "hint": "桌面卡片"}',
+      '',
+      '    ctx.route.get("/card", card)',
+    );
+  }
+  if(WZ.perms.length){
+    lines.push('', '    # 已声明权限：' + WZ.perms.join(', '));
+  }
+  return lines.join('\\n') + '\\n';
+}
+
+function wzHtmlTemplate(){
+  const name = esc(WZ.name || '扩展');
+  const end = '</' + 'script>';
+  return `<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${name}</title>
+<style>
+html,body{margin:0;height:100%;background:#0B0D10;color:#E8ECF2}
+body{font:15px/1.6 -apple-system,"Noto Sans SC",system-ui,sans-serif;
+  display:flex;flex-direction:column;justify-content:center;padding:30px 24px}
+h1{font-size:20px;margin:0 0 6px}
+p{color:#7F8B99;font-size:13px;margin:0 0 18px}
+pre{background:#151A20;border:1px solid #252C35;border-radius:12px;
+  padding:13px 15px;font:12px/1.7 ui-monospace,Menlo,monospace;color:#B9C4D0;
+  white-space:pre-wrap;word-break:break-word}
+</style></head><body>
+<h1>${name}</h1>
+<p>页面已生成，可以从 api/info 读取数据。</p>
+<pre id="out">加载中…</pre>
+<script>
+fetch('api/info').then(r => r.json()).then(d => {
+  document.getElementById('out').textContent = JSON.stringify(d, null, 2);
+}).catch(e => {
+  document.getElementById('out').textContent = '请求失败：' + e;
+});
+${end}
+</body></html>`;
+}
+
+function wzRenderMain(){
+  if(!WZ.main || !WZ.mainDirty) WZ.main = wzMainTemplate();
+  $('#wzBody').innerHTML = `
+    <div class="sh" style="padding:0"><span>main.py</span><em>必须定义 setup(ctx)</em></div>
+    <div class="sacts" style="margin:8px 0 0">
+      <button class="ghost" onclick="wzRegenMain()">按当前选项重新生成</button>
+    </div>
+    <textarea class="editor wzcode" id="wzMain" spellcheck="false"
+      autocapitalize="off" autocomplete="off"
+      oninput="WZ.main=this.value;WZ.mainDirty=true">${esc(WZ.main)}</textarea>
+    <div class="snote" id="wzMsg">下一步可以继续写页面，也可以之后再改。</div>
+  `;
+}
+
+function wzRegenMain(){
+  if(!WZ) return;
+  WZ.main = wzMainTemplate();
+  WZ.mainDirty = false;
+  wzRender();
+}
+
+function wzRenderHtml(){
+  if(!WZ.html || !WZ.htmlDirty) WZ.html = wzHtmlTemplate();
+  $('#wzBody').innerHTML = `
+    <div class="sh" style="padding:0"><span>web/index.html</span><em>相对路径调用 api/</em></div>
+    <div class="sacts" style="margin:8px 0 0">
+      <button class="ghost" onclick="wzRegenHtml()">按当前选项重新生成</button>
+    </div>
+    <textarea class="editor wzcode" id="wzHtml" spellcheck="false"
+      autocapitalize="off" autocomplete="off"
+      oninput="WZ.html=this.value;WZ.htmlDirty=true">${esc(WZ.html)}</textarea>
+    <div class="snote" id="wzMsg">页面保存到 web/index.html，创建后可直接打开。</div>
+  `;
+}
+
+function wzRegenHtml(){
+  if(!WZ) return;
+  WZ.html = wzHtmlTemplate();
+  WZ.htmlDirty = false;
+  wzRender();
+}
+
+function wzManifest(){
+  const m = {
+    id: WZ.id, name: WZ.name, version: '1.0.0',
+    entry: 'main', permissions: WZ.perms,
+  };
+  if(WZ.web) m.web = 'web/index.html';
+  if(WZ.desc) m.description = WZ.desc;
+  m.color = WZ.color;
+  if(WZ.card) m.desktop = {card: '/card'};
+  return m;
+}
+
+function wzRenderConfirm(){
+  const files = ['manifest.json', 'main.py'].concat(WZ.web ? ['web/index.html'] : []);
+  $('#wzBody').innerHTML = `
+    <div class="wzsum">
+      <div><span>id</span><b>${esc(WZ.id)}</b></div>
+      <div><span>名称</span><b>${esc(WZ.name)}</b></div>
+      <div><span>说明</span><b>${esc(WZ.desc || '（无）')}</b></div>
+      <div><span>权限</span><b>${WZ.perms.length ? esc(WZ.perms.join(', ')) : '（无）'}</b></div>
+      <div><span>桌面卡片</span><b>${WZ.card ? '有' : '无'}</b></div>
+      <div><span>文件</span><b>${esc(files.join(' / '))}</b></div>
+    </div>
+    <div class="flabel">manifest.json 预览</div>
+    <div class="wzpreview">${esc(JSON.stringify(wzManifest(), null, 2))}</div>
+    <div class="snote" id="wzMsg">创建后立即加载；运行出错会显示在扩展页和管理页。</div>
+  `;
+}
+
+function wzNext(btn){
+  wzRead();
+  const key = wzSteps()[WZ.step - 1];
+  if(key === 'basic'){
+    if(!/^[a-z0-9][a-z0-9-]{0,62}$/.test(WZ.id))
+      return wzErr('id 只能用小写字母、数字、连字符，须以字母或数字开头');
+    if(!WZ.name) return wzErr('名称不能为空');
+    if(WZ.name.length > 40) return wzErr('名称最长 40 个字符');
+    if(WZ.desc.length > 200) return wzErr('说明最长 200 个字符');
+    if((DATA.exts || []).some(e => e.id === WZ.id))
+      return wzErr(`已经有扩展 ${WZ.id} 了`);
+  }
+  if(key === 'main'){
+    if(!WZ.main.trim()) return wzErr('main.py 不能为空');
+    if(!/def\\s+setup\\s*\\(/.test(WZ.main))
+      return wzErr('main.py 必须定义顶层函数 setup(ctx)');
+  }
+  if(key === 'html' && !WZ.html.trim()) return wzErr('index.html 不能为空');
+  WZ.step += 1;
+  wzRender();
+}
+
+function wzPrev(){
+  wzRead();
+  if(WZ.step > 1) WZ.step -= 1;
+  wzRender();
+}
+
+async function wzCreate(btn){
+  wzRead();
+  btn && (btn.disabled = true);
+  const msg = $('#wzMsg');
+  if(msg) msg.textContent = '创建中…';
+  try{
+    const d = await post('/api/exts/create', {
+      id: WZ.id,
+      name: WZ.name,
+      description: WZ.desc,
+      color: WZ.color,
+      permissions: WZ.perms,
+      main: WZ.main,
+      html: WZ.web ? WZ.html : null,
+      web: WZ.web,
+      card: WZ.card,
+    });
+    if(!d.ok){ if(msg) msg.textContent = d.error || '创建失败'; return; }
+    DATA = {...DATA, ...d};
+    render();
+    closeWizard();
+    toast(d.message || '已创建');
+    if($('#manage').classList.contains('on')) await manageLoad();
+  }catch(e){
+    if(msg) msg.textContent = '创建失败：' + e.message;
+  }finally{
+    btn && (btn.disabled = false);
+  }
 }
 
 // ---------------------------------------------------------------- 编辑器
@@ -1541,6 +1870,25 @@ _HEAD = """<!doctype html>
       <input class="field" id="newName" placeholder="例如 天气">
       <div class="snote" id="newMsg" style="margin-bottom:14px"></div>
       <button class="primary" style="width:100%" onclick="createExt(this)">创建</button>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="wizard" onclick="if(event.target===this)closeWizard()">
+  <div class="panel" style="height:88vh">
+    <div class="ph">
+      <b>引导创建</b>
+      <span class="wstep" id="wzStep"></span>
+      <button class="ghost" onclick="closeWizard()">关闭</button>
+    </div>
+    <div class="wzbar"><i id="wzBar" style="width:25%"></i></div>
+    <div class="sbody" id="wzBody"></div>
+    <div class="wzfoot">
+      <button class="ghost" id="wzBack" onclick="wzPrev()">上一步</button>
+      <span class="grow"></span>
+      <button class="ghost" id="wzNext" onclick="wzNext(this)">下一步</button>
+      <button class="primary" id="wzCreate" onclick="wzCreate(this)"
+        style="display:none">创建</button>
     </div>
   </div>
 </div>

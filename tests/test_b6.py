@@ -198,6 +198,93 @@ status, d = jcall("GET", "/ext/made/api/info")
 eq("模板路由可调用", status, 200)
 eq("模板路由返回", d.get("ok"), True)
 
+# ---------------------------------------------------------------- 引导创建
+
+print("\n[2.5] 引导创建：基本信息、代码、页面、校验")
+
+GUIDED_MAIN = '''def setup(ctx):
+    def hello():
+        return {"ok": True, "hi": "wizard"}
+
+    def card():
+        return {"value": 7, "hint": "卡片"}
+
+    ctx.route.get("/hello", hello)
+    ctx.route.get("/card", card)
+'''
+GUIDED_WEB = "<!doctype html><html><body><h1>wizard-page</h1></body></html>\n"
+
+status, d = jcall("POST", "/api/exts/create", {
+    "id": "guided",
+    "name": "引导的",
+    "description": "按步骤生成",
+    "color": "#FF8800",
+    "permissions": ["net", "task"],
+    "main": GUIDED_MAIN,
+    "html": GUIDED_WEB,
+    "card": True,
+})
+eq("引导创建 200", status, 200)
+eq("引导创建返回 id", d["id"], "guided")
+eq("引导创建后运行", k.get("guided").state, "running")
+
+man = mf.parse(plugins / "guided")
+eq("引导说明写入清单", man["description"], "按步骤生成")
+eq("引导颜色写入清单", man["color"], "#FF8800")
+eq("引导权限写入清单", man["permissions"], ["net", "task"])
+eq("引导页面写入清单", man["web"], "web/index.html")
+eq("引导卡片写入清单", man["desktop"]["card"], "/card")
+check("引导入口代码写入", "/hello" in (plugins / "guided/main.py").read_text(encoding="utf-8"))
+
+status, d = jcall("GET", "/ext/guided/api/hello")
+eq("引导路由可调用", status, 200)
+eq("引导路由返回", d.get("hi"), "wizard")
+
+status, html = textcall("GET", "/ext/guided/")
+eq("引导页面可打开", status, 200)
+check("引导页面内容生效", "wizard-page" in html, html[:120])
+
+status, cards = jcall("GET", "/api/cards")
+row = next((x for x in cards["cards"] if x["id"] == "guided"), {})
+eq("引导卡片取值", row.get("value"), 7)
+
+status, d = jcall("POST", "/api/exts/create", {
+    "id": "guided-backend",
+    "name": "纯后台",
+    "web": False,
+    "main": GUIDED_MAIN,
+})
+eq("无页面创建 200", status, 200)
+eq("无页面清单无 web", mf.parse(plugins / "guided-backend")["web"], None)
+status, html = textcall("GET", "/ext/guided-backend/")
+eq("无页面访问提示 200", status, 200)
+check("无页面提示文案", "没有" in html or "界面" in html, html[:120])
+
+status, d = jcall("POST", "/api/exts/create", {
+    "id": "bad-main", "name": "坏代码", "main": "def setup(ctx)\n",
+})
+eq("坏代码 400", status, 400)
+status, d = jcall("POST", "/api/exts/create", {
+    "id": "no-setup", "name": "缺入口", "main": "x = 1\n",
+})
+eq("缺 setup 400", status, 400)
+status, d = jcall("POST", "/api/exts/create", {
+    "id": "bad-perm", "name": "坏权限", "permissions": ["network"],
+})
+eq("未知权限 400", status, 400)
+status, d = jcall("POST", "/api/exts/create", {
+    "id": "bad-html", "name": "坏页面", "html": "",
+})
+eq("空页面 400", status, 400)
+check(
+    "失败不留下目录",
+    not any((plugins / i).exists() for i in ("bad-main", "no-setup", "bad-perm", "bad-html")),
+)
+
+for ext_id in ("guided", "guided-backend"):
+    status, _ = jcall("DELETE", f"/api/exts/{ext_id}?keepData=0")
+    eq(f"清理 {ext_id}", status, 200)
+
 # ---------------------------------------------------------------- 编辑
 
 print("\n[3] 编辑器：读写、备份、回滚、路径限制")
