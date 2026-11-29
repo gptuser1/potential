@@ -2,6 +2,10 @@
 
 适用版本：**0.7.2**（内核 `KERNEL_VERSION = 0.7.2`）
 
+> 面向 AI coding agent 的精简版手顺在扩展仓库根目录：
+> [potential-extensions/AGENTS.md](https://github.com/gptuser1/potential-extensions/blob/main/AGENTS.md)。
+> 本文件保留完整的人类可读说明。
+
 Potential 是一个 Android 上的可编程应用容器。一个扩展就是一个目录：
 
 ```
