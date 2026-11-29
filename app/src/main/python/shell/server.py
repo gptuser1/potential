@@ -1,0 +1,573 @@
+"""HTTP 路由。手写分发，不引框架——B2 的路径就那么多。
+
+四类请求：
+  /                         管理页
+  /api/*                    内核 API
+  /ext/<id>/                扩展静态资源
+  /ext/<id>/api/*           扩展注册的 handler
+"""
+
+import json
+import mimetypes
+import traceback
+from pathlib import Path
+from urllib.parse import parse_qs, unquote
+
+from . import manifest as mf
+from . import routes, views
+from .loader import kernel, STATE_INVALID, STATE_RUNNING
+
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("font/woff2", ".woff2")
+
+NO_STORE = {
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+# 不作为静态资源暴露的东西。data/ 是扩展的私有存储，源码也不该被前端读到——
+# 所有扩展页共享同一个 origin，谁都能 fetch 别人的路径。
+BLOCKED_DIRS = {"data", "__pycache__", ".backup", ".git"}
+BLOCKED_SUFFIX = {".py", ".pyc", ".pyo", ".pyd"}
+
+
+class Response:
+
+    def __init__(self, status=200, body=b"", ctype="text/plain; charset=utf-8", headers=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.status = status
+        self.body = body
+        self.ctype = ctype
+        self.headers = dict(headers or {})
+
+
+def json_response(obj, status=200) -> Response:
+    body = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return Response(status, body, "application/json; charset=utf-8", NO_STORE)
+
+
+def text_response(s, status=200) -> Response:
+    return Response(status, s, "text/plain; charset=utf-8", NO_STORE)
+
+
+def error(status, message, **extra) -> Response:
+    return json_response({"ok": False, "error": message, **extra}, status)
+
+
+# ---------------------------------------------------------------- 分发
+
+
+def dispatch(method: str, raw_path: str, query: str, body: bytes, headers) -> Response:
+    path = unquote(raw_path.split("?", 1)[0])
+    parts = [p for p in path.split("/") if p]
+    qs = parse_qs(query or "")
+
+    try:
+        if not parts:
+            return _index()
+        if parts[0] == "api":
+            return _api(method, parts[1:], qs, body, headers)
+        if parts[0] == "ext":
+            return _ext(method, parts[1:], qs, body, headers)
+        return error(404, f"没有这个路径：{path}")
+    except Exception:
+        tb = traceback.format_exc()
+        try:
+            kernel().exts
+        except Exception:
+            pass
+        return Response(
+            500,
+            "# internal error\n\n" + tb,
+            "text/plain; charset=utf-8",
+            NO_STORE,
+        )
+
+
+def _index() -> Response:
+    k = kernel()
+    return Response(
+        200,
+        views.manage_page(_ext_payload(k), kernel_version=_ver()),
+        "text/html; charset=utf-8",
+        NO_STORE,
+    )
+
+
+def _ver() -> str:
+    from . import loader
+
+    return loader.KERNEL_VERSION
+
+
+# ---------------------------------------------------------------- 内核 API
+
+
+def _api(method, parts, qs, body, headers) -> Response:
+    k = kernel()
+
+    if not parts:
+        return error(404, "缺少 API 名称")
+
+    # /api/state
+    if parts == ["state"]:
+        return json_response({"ok": True, **_state()})
+
+    # /api/ports
+    if parts == ["ports"]:
+        from . import ports
+
+        return json_response({"ok": True, **ports.get().stats()})
+
+    # /api/tasks
+    if parts == ["tasks"]:
+        from . import sched
+
+        return json_response({"ok": True, "jobs": sched.get().list()})
+
+    # /api/storage
+    if parts[:1] == ["storage"]:
+        from . import storage
+
+        if len(parts) == 1 and method == "GET":
+            return json_response(storage.overview(k))
+
+        if parts == ["storage", "clear"] and method == "POST":
+            what = str((_body_json(body) or {}).get("what") or "")
+            if what == "tmp":
+                return json_response(storage.clear_tmp(k))
+            if what == "logs":
+                return json_response(storage.clear_logs(k))
+            if what == "backups":
+                return json_response(storage.clear_backups(k))
+            if what == "orphans":
+                return json_response(storage.clear_orphans(k))
+            if what == "caches":
+                freed = 0
+                for ext_id in list(k.exts):
+                    freed += storage.clear_cache(k.exts[ext_id])["freed"]
+                return json_response({"ok": True, "freed": freed, "what": "缓存"})
+            return error(400, f"不认识的清理范围：{what or '(空)'}")
+
+        return error(404, "只支持 GET /api/storage 与 POST /api/storage/clear")
+
+    # /api/topology
+    if parts == ["topology"] and method == "GET":
+        return json_response(_topology())
+
+    # /api/exts
+    if parts == ["exts"]:
+        if method == "POST":
+            k.scan()
+        elif method != "GET":
+            return error(405, "只支持 GET / POST")
+        return json_response(_ext_payload(k))
+
+    # /api/desktop   POST 保存拖出来的顺序与隐藏项
+    if parts == ["desktop"]:
+        from . import desktop
+
+        if method == "POST":
+            body_json = _body_json(body)
+            if body_json is not None and not isinstance(body_json, dict):
+                return error(400, "请求体必须是对象")
+            d = body_json or {}
+            desktop.save(order=d.get("order"), hidden=d.get("hidden"))
+            return json_response(_ext_payload(k))
+        if method == "GET":
+            return json_response(_ext_payload(k))
+        return error(405, "只支持 GET / POST")
+
+    # /api/cards   桌面卡片：只问已经跑起来的扩展
+    if parts == ["cards"] and method == "GET":
+        return json_response({"ok": True, "cards": _cards(k)})
+
+    # /api/exts/<id>   DELETE = 删除扩展（默认保留数据）
+    if len(parts) == 2 and parts[0] == "exts" and method == "DELETE":
+        from . import storage
+
+        keep = (qs.get("keepData") or ["1"])[0] not in ("0", "false", "no")
+        res = storage.delete_ext(k, parts[1], keep_data=keep)
+        return json_response(res, 200 if res.get("ok") else 404)
+
+    # /api/exts/refresh
+    if parts == ["exts", "refresh"] and method == "POST":
+        k.scan()
+        return json_response(_ext_payload(k))
+
+    # /api/exts/<id>/<action>
+    if len(parts) == 3 and parts[0] == "exts":
+        ext_id, action = parts[1], parts[2]
+        ext = k.get(ext_id)
+        if ext is None:
+            return error(404, f"没有扩展 {ext_id}")
+
+        if action == "reload" and method == "POST":
+            k.reload(ext_id)
+            return json_response({"ok": ext.state != STATE_INVALID, "ext": ext.to_dict()})
+
+        if action == "load" and method == "POST":
+            k.load(ext_id)
+            return json_response({"ok": True, "ext": ext.to_dict()})
+
+        if action == "unload" and method == "POST":
+            k.unload(ext_id)
+            return json_response({"ok": True, "ext": ext.to_dict()})
+
+        if action == "logs" and method == "GET":
+            return json_response(
+                {
+                    "ok": True,
+                    "id": ext_id,
+                    "text": ext.log.text(),
+                    "lines": ext.log.tail(200),
+                    "detail": ext.error_detail,
+                }
+            )
+
+        if action == "logs.txt" and method == "GET":
+            return text_response(ext.log.text())
+
+        if action == "clear-logs" and method == "POST":
+            ext.log.clear()
+            return json_response({"ok": True})
+
+        if action == "clear-cache" and method == "POST":
+            from . import storage
+
+            return json_response(storage.clear_cache(ext))
+
+        if action == "clear-data" and method == "POST":
+            from . import storage
+
+            # 先下线：数据库连接还开着时删文件，空间不会立刻回来
+            k.unload(ext_id)
+            return json_response({**storage.clear_data(k, ext), "ext": ext.to_dict()})
+
+        if action == "source" and method == "GET":
+            return _source(ext)
+
+        if action == "icon" and method == "GET":
+            found = mf.icon_file(ext.path, ext.manifest or {})
+            if not found:
+                return error(404, "这个扩展没有图标")
+            path, ctype = found
+            try:
+                return Response(200, path.read_bytes(), ctype, NO_STORE)
+            except OSError as e:
+                return error(500, f"读图标失败：{e.strerror}")
+
+        return error(404, f"不认识的操作 {action}")
+
+    if parts == ["import"] and method == "POST":
+        from . import importer
+
+        filename = (headers.get("X-Filename") if headers else None) or "upload.zip"
+        try:
+            result = importer.install_from_bytes(k, filename, body)
+        except importer.ImportError_ as e:
+            return json_response({"ok": False, "error": str(e)}, 400)
+        return json_response(result)
+
+    return error(404, "不认识的 API 路径")
+
+
+def _body_json(body):
+    if not body:
+        return None
+    try:
+        return json.loads(body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def _ext_payload(k) -> dict:
+    """扩展列表 + 桌面布局。两者永远一起变，分两个请求只会让前端错位。"""
+    from . import desktop
+
+    exts = k.list_exts()
+    order, hidden = desktop.layout([e["id"] for e in exts])
+    return {
+        "ok": True,
+        "exts": exts,
+        "stats": k.stats(),
+        "kernel": _ver(),
+        "desktop": {"order": order, "hidden": hidden},
+    }
+
+
+def _cards(k) -> list:
+    """桌面上的小卡。
+
+    只问已经跑起来的扩展：桌面不该为了显示一行数字，把十几个扩展全拉起来。
+    没跑的照样返回一行，带上 state，前端显示成灰色占位。
+    """
+    from . import desktop
+
+    order, _hidden = desktop.layout(list(k.exts))
+    out = []
+    for ext_id in order:
+        ext = k.exts.get(ext_id)
+        if ext is None:
+            continue
+        m = ext.manifest or {}
+        path = (m.get("desktop") or {}).get("card")
+        if not path:
+            continue
+
+        row = {
+            "id": ext.id,
+            "name": m.get("name", ext.id),
+            "color": m.get("color", "#4C8DFF"),
+            "state": ext.state,
+            "path": path,
+        }
+        if ext.state != STATE_RUNNING or ext.ctx is None:
+            out.append(row)
+            continue
+
+        try:
+            handler, params = ext.ctx.route.match("GET", path)
+            if handler is None:
+                row["error"] = f"没有注册 {path}"
+            else:
+                data = routes.call(handler, params, {}, None, b"", {}, "GET", path)
+                if isinstance(data, dict):
+                    for key in ("value", "hint", "title"):
+                        if key in data:
+                            row[key] = data[key]
+                elif data is not None:
+                    row["value"] = str(data)
+        except Exception as e:
+            row["error"] = f"{type(e).__name__}: {e}"
+        out.append(row)
+    return out
+
+
+def _topology() -> dict:
+    """当前通信拓扑。管理页只渲染，不做判断。"""
+    from . import bus, service, store
+
+    svc = service.optional()
+    b = bus.optional()
+    st = store.optional()
+    return {
+        "ok": True,
+        "services": svc.list() if svc else [],
+        "subscriptions": b.topology() if b else [],
+        "bus": b.stats() if b else {},
+        "store": st.usage() if st else {"keys": 0, "bytes": 0, "owners": []},
+    }
+
+
+def _state() -> dict:
+    from . import loader, ports, sched
+
+    k = kernel()
+    return {
+        "kernel": loader.KERNEL_VERSION,
+        "py": _py(),
+        "platform": _platform(),
+        "stats": k.stats(),
+        "ports": ports.get().stats(),
+        "tasks": sched.get().count(),
+        "uptime": round(_now() - k.started_at, 1),
+    }
+
+
+def _py() -> str:
+    import platform
+
+    return platform.python_version()
+
+
+def _platform() -> str:
+    import sys
+
+    return sys.platform
+
+
+def _now() -> float:
+    import time
+
+    return time.time()
+
+
+def _source(ext) -> Response:
+    main = ext.path / f"{ext.manifest['entry'].replace('.', '/')}.py"
+    try:
+        return text_response(main.read_text(encoding="utf-8"))
+    except OSError as e:
+        return error(404, f"读不到 {main.name}：{e.strerror}")
+
+
+# ---------------------------------------------------------------- 扩展
+
+
+def _ext(method, parts, qs, body, headers) -> Response:
+    if not parts:
+        return error(404, "缺少扩展 id")
+
+    k = kernel()
+    ext_id = parts[0]
+    rest = parts[1:]
+
+    ext = k.ensure_loaded(ext_id)
+    if ext is None:
+        return Response(
+            404,
+            views.not_found_page(ext_id),
+            "text/html; charset=utf-8",
+            NO_STORE,
+        )
+
+    if ext.state == STATE_INVALID:
+        return Response(
+            503,
+            views.broken_page(ext_id, ext.error or "清单不合法"),
+            "text/html; charset=utf-8",
+            NO_STORE,
+        )
+
+    if ext.state == "error":
+        return Response(
+            503,
+            views.broken_page(
+                ext_id, ext.error or "加载失败", ext.error_detail or ""
+            ),
+            "text/html; charset=utf-8",
+            NO_STORE,
+        )
+
+    # /ext/<id>/api/...
+    if rest and rest[0] == "api":
+        return _ext_api(k, ext, method, rest[1:], qs, body, headers)
+
+    return _static(ext, rest, method)
+
+
+def _ext_api(k, ext, method, rest, qs, body, headers) -> Response:
+    if ext.state != "running":
+        return json_response(
+            {
+                "ok": False,
+                "error": ext.error or "扩展未运行",
+                "state": ext.state,
+            },
+            503,
+        )
+
+    route_path = "/" + "/".join(rest)
+    handler, params = ext.ctx.route.match(method, route_path)
+    if handler is None:
+        return error(404, f"{ext.id} 没有注册 {method} {route_path}")
+
+    query = {key: values[0] for key, values in qs.items() if values}
+
+    parsed = None
+    if body:
+        try:
+            parsed = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            parsed = None
+
+    try:
+        result = routes.call(
+            handler, params, query, parsed, body, headers, method, route_path
+        )
+    except TypeError as e:
+        # 参数接线错误要说清楚是哪个参数，否则扩展作者只能猜
+        tb = traceback.format_exc()
+        ext.log.error(f"handler 参数不匹配 {method} {route_path}\n{tb}")
+        return json_response(
+            {"ok": False, "error": f"参数不匹配：{e}"}, 500
+        )
+    except Exception as e:
+        tb = traceback.format_exc()
+        ext.log.error(f"handler 抛出异常 {method} {route_path}\n{tb}")
+        return json_response(
+            {"ok": False, "error": f"{type(e).__name__}: {e}"}, 500
+        )
+
+    if isinstance(result, Response):
+        return result
+    if isinstance(result, tuple) and len(result) == 2:
+        status, payload = result
+        if isinstance(payload, (dict, list)):
+            return json_response(payload, status)
+        return Response(status, str(payload), "text/plain; charset=utf-8", NO_STORE)
+    if isinstance(result, (dict, list)):
+        return json_response(result)
+    if result is None:
+        return json_response({"ok": True})
+    return text_response(str(result))
+
+
+def _static(ext, rest, method) -> Response:
+    if method not in ("GET", "HEAD"):
+        return error(405, "静态资源只支持 GET")
+
+    rel = "/".join(rest)
+    if not rel:
+        if not ext.web_entry:
+            return Response(
+                200,
+                views.no_web_page(ext),
+                "text/html; charset=utf-8",
+                NO_STORE,
+            )
+        rel = ext.web_entry
+
+    # 深链（快捷方式 / ctx.open 的 path）写的是页面路径。扩展的页面都在 web/ 下，
+    # 但老写法带 web/ 前缀也得继续能用，所以按顺序试两个位置。
+    tries = [rel]
+    web_dir = str(Path(ext.web_entry).parent) if ext.web_entry else ""
+    if rest and web_dir and web_dir not in (".", ""):
+        tries.append(f"{web_dir}/{rel}")
+
+    last = None
+    for cand in tries:
+        target, err = _locate(ext, cand)
+        if err is None:
+            return _serve(target)
+        last = err
+    return last
+
+
+def _locate(ext, rel):
+    """把相对路径解析成扩展目录内的真实文件。防穿越、防源码、防私有目录。"""
+    if rel.endswith("/") or not Path(rel).suffix:
+        if (ext.path / rel / "index.html").is_file():
+            rel = (rel.rstrip("/") + "/index.html").lstrip("/")
+        elif (ext.path / rel).is_dir():
+            return None, error(404, f"{rel} 是个目录，但没有 index.html")
+
+    root = ext.path.resolve()
+    try:
+        target = (ext.path / rel).resolve()
+        target.relative_to(root)
+    except (OSError, ValueError):
+        return None, error(403, "越界访问")
+
+    if any(p in BLOCKED_DIRS for p in Path(rel).parts):
+        return None, error(403, "该目录不对外提供")
+    if target.suffix.lower() in BLOCKED_SUFFIX:
+        return None, error(403, "源码不作为静态资源提供")
+    if not target.is_file():
+        return None, error(404, f"找不到 {rel}")
+    return target, None
+
+
+def _serve(target: Path) -> Response:
+    ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+        ctype += "; charset=utf-8"
+    try:
+        body = target.read_bytes()
+    except OSError as e:
+        return error(500, f"读文件失败：{e.strerror}")
+    return Response(200, body, ctype, NO_STORE)

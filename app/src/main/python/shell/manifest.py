@@ -1,0 +1,219 @@
+"""扩展清单的解析与静态校验。
+
+扫描阶段只读文件，绝不 import 扩展代码——一个坏扩展不能在任何请求到来之前
+就把进程拖下水。所有检查都是静态的：字段、格式、文件是否存在。
+"""
+
+import json
+import re
+from pathlib import Path
+
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+VER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
+COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+REQUIRED = ("id", "name", "version", "entry", "permissions")
+
+DEFAULT_COLOR = "#4C8DFF"
+
+# 图标能用的格式。SVG 也收，WebView 能直接渲染。
+ICON_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+}
+ICON_MAX = 512 * 1024
+
+# 和 server._static 的黑名单一致：这些目录不对外，图标也不例外。
+_BLOCKED_DIRS = {"data", "__pycache__", ".backup", ".git"}
+
+
+class ManifestError(Exception):
+    """清单不合法。code 供程序判断，message 直接给人看。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
+    """解析并校验 <ext_dir>/manifest.json，返回规范化后的字典。
+
+    require_dir_name=False 用于 zip 导入：解压后的临时目录名是随机的，
+    不能拿来和 id 比对。安装时会按 id 重命名，那之后的前置条件才成立。
+    """
+    path = ext_dir / "manifest.json"
+
+    if not path.is_file():
+        raise ManifestError("no-manifest", "缺少 manifest.json")
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise ManifestError("bad-encoding", "manifest.json 必须是 UTF-8 编码")
+    except OSError as e:
+        raise ManifestError("unreadable", f"读不到 manifest.json：{e.strerror}")
+
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ManifestError(
+            "bad-json", f"JSON 语法错误：第 {e.lineno} 行第 {e.colno} 列，{e.msg}"
+        )
+
+    if not isinstance(raw, dict):
+        raise ManifestError("bad-type", "manifest.json 顶层必须是一个对象")
+
+    missing = [k for k in REQUIRED if k not in raw]
+    if missing:
+        raise ManifestError("missing-field", "缺少必填字段：" + "、".join(missing))
+
+    ext_id = raw["id"]
+    if not isinstance(ext_id, str) or not ID_RE.match(ext_id):
+        raise ManifestError(
+            "bad-id", "id 只能用小写字母、数字、连字符，须以字母或数字开头，最长 63"
+        )
+    if require_dir_name and ext_id != ext_dir.name:
+        raise ManifestError(
+            "id-mismatch", f"id「{ext_id}」与目录名「{ext_dir.name}」不一致"
+        )
+
+    name = raw["name"]
+    if not isinstance(name, str) or not name.strip():
+        raise ManifestError("bad-name", "name 不能为空")
+
+    version = raw["version"]
+    if not isinstance(version, str) or not VER_RE.match(version):
+        raise ManifestError("bad-version", "version 需为 1.2.3 形式")
+
+    entry = raw["entry"]
+    if not isinstance(entry, str) or not entry.strip():
+        raise ManifestError("bad-entry", "entry 不能为空")
+    entry = entry.strip()
+    if not _entry_exists(ext_dir, entry):
+        raise ManifestError("no-entry", f"找不到入口文件 {entry.replace('.', '/')}.py")
+
+    perms = raw["permissions"]
+    if not isinstance(perms, list) or not all(isinstance(p, str) for p in perms):
+        raise ManifestError("bad-permissions", "permissions 必须是字符串数组")
+
+    web = raw.get("web")
+    if web is not None:
+        if not isinstance(web, str) or not web.strip():
+            raise ManifestError("bad-web", "web 必须是非空的相对路径")
+        web = web.strip().lstrip("/")
+        if not (ext_dir / web).is_file():
+            raise ManifestError("no-web", f"找不到界面文件 {web}")
+
+    color = raw.get("color")
+    if not isinstance(color, str) or not COLOR_RE.match(color):
+        color = DEFAULT_COLOR
+
+    return {
+        "id": ext_id,
+        "name": name.strip(),
+        "version": version,
+        "entry": entry,
+        "web": web,
+        "icon": _rel(raw.get("icon")),
+        "color": color,
+        "description": str(raw.get("description") or "").strip(),
+        "permissions": list(perms),
+        "desktop": _desktop(raw.get("desktop")),
+        "shortcuts": _shortcuts(raw.get("shortcuts")),
+    }
+
+
+def _shortcuts(raw) -> list:
+    """长按菜单里的直达项。写错了就丢掉那一条，不让整个扩展装不上。
+
+    上限 12 条：菜单是弹出来点的，不是列表页。
+    """
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for it in raw[:12]:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "").strip()
+        if not name:
+            continue
+        path = str(it.get("path") or "/").strip()
+        if not path.startswith("/"):
+            path = "/" + path
+        out.append({"name": name[:24], "path": path[:200]})
+    return out
+
+
+def _desktop(raw) -> dict:
+    """桌面提示：卡片端点、分组。
+
+    只是「建议」，真正的位置由用户拖动决定（存在 desktop.json）。
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    card = raw.get("card")
+    if isinstance(card, str) and card.startswith("/"):
+        out["card"] = card[:200]
+    group = raw.get("group")
+    if isinstance(group, str) and group.strip():
+        out["group"] = group.strip()[:20]
+    return out
+
+
+def icon_file(ext_dir: Path, m: dict):
+    """找出扩展的图标，返回 (Path, mime)；没有就 None。
+
+    manifest 的 icon 优先，其次是几个约定文件名——让「放个 icon.png 就有图标」
+    成立，不用为了一个图标去改清单。
+    """
+    cands = []
+    if m.get("icon"):
+        cands.append(m["icon"])
+    cands += ["icon.png", "icon.webp", "icon.svg", "web/icon.png", "web/icon.svg"]
+
+    try:
+        root = ext_dir.resolve()
+    except OSError:
+        return None
+
+    for rel in cands:
+        try:
+            p = (ext_dir / rel).resolve()
+            rel_parts = p.relative_to(root).parts
+        except (OSError, ValueError):
+            # 越界或不可读，跳过这一个候选，不整体失败
+            continue
+        if any(part in _BLOCKED_DIRS for part in rel_parts):
+            continue
+        ctype = ICON_TYPES.get(p.suffix.lower())
+        if not ctype:
+            continue
+        try:
+            if p.is_file() and p.stat().st_size <= ICON_MAX:
+                return p, ctype
+        except OSError:
+            continue
+    return None
+
+
+def _entry_exists(ext_dir: Path, entry: str) -> bool:
+    rel = entry.replace(".", "/")
+    if (ext_dir / f"{rel}.py").is_file():
+        return True
+    if (ext_dir / rel / "__init__.py").is_file():
+        return True
+    # 允许 entry 直接写 "main.py"
+    if entry.endswith(".py") and (ext_dir / entry).is_file():
+        return True
+    return False
+
+
+def _rel(v):
+    if not isinstance(v, str) or not v.strip():
+        return None
+    return v.strip().lstrip("/")

@@ -1,0 +1,1149 @@
+"""内核页面。全部是字符串常量，由 Python 直接吐出。
+
+不把 HTML 放进 assets 是有原因的：Chaquopy 的 assets 只有 AndroidImporter
+能读，标准 open() 打不开，为了一个管理页去绕 importlib.resources 不值得。
+管理页不会长到需要独立文件的规模。
+
+B5 起这页是桌面：上面宫格，下面卡片。管理入口收进右上角的「⋯」里——
+桌面上的东西越少，它越像一个能天天用的应用。
+"""
+
+CSS = """
+:root{
+  --bg:#0B0D10; --panel:#151A20; --panel2:#1B2129; --line:#252C35;
+  --text:#E8ECF2; --dim:#7F8B99; --accent:#4C8DFF;
+  --ok:#3DDC84; --warn:#FFB020; --err:#FF5C5C; --r:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{
+  font:15px/1.5 -apple-system,"Noto Sans SC","PingFang SC",system-ui,sans-serif;
+  padding:0 0 calc(28px + env(safe-area-inset-bottom));
+  overscroll-behavior-y:contain;
+  -webkit-user-select:none;user-select:none;
+}
+a{color:var(--accent);text-decoration:none}
+button{
+  font:inherit;color:var(--text);background:var(--panel2);
+  border:1px solid var(--line);border-radius:10px;
+  padding:8px 14px;cursor:pointer;transition:background .15s,border-color .15s;
+}
+button:active{background:#232B34}
+button.primary{background:rgba(76,141,255,.14);border-color:rgba(76,141,255,.42);color:#9CC0FF}
+button.danger{background:rgba(255,92,92,.1);border-color:rgba(255,92,92,.3);color:#FFA3A3}
+button.ghost{background:transparent}
+button:disabled{opacity:.4;cursor:default}
+
+header{
+  position:sticky;top:0;z-index:20;
+  padding:calc(16px + env(safe-area-inset-top)) 18px 10px;
+  background:linear-gradient(180deg,#0B0D10 74%,rgba(11,13,16,.88));
+  backdrop-filter:blur(12px);
+}
+.title{display:flex;align-items:center;gap:9px}
+.title h1{margin:0;font-size:21px;letter-spacing:.4px;font-weight:650}
+.title .ver{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;
+  align-self:baseline}
+.title .more{
+  margin-left:auto;width:36px;height:36px;padding:0;border-radius:50%;
+  display:grid;place-items:center;font-size:17px;line-height:1;color:var(--dim);
+  background:transparent;border:none;
+}
+.title .more:active{background:#1B2129;color:var(--text)}
+.sub{margin-top:4px;color:var(--dim);font-size:12px;display:flex;gap:9px;flex-wrap:wrap}
+.sub span{white-space:nowrap}
+.sub span + span::before{content:'·';margin-right:9px;opacity:.5}
+
+/* ---------------------------------------------------------------- 桌面 */
+
+.desk{padding:2px 10px 0}
+.grp{margin-top:28px}
+.gh{
+  display:flex;align-items:baseline;justify-content:space-between;
+  margin:0 10px 5px;font-size:11.5px;color:var(--dim);letter-spacing:.4px;
+}
+.gh em{font-style:normal;color:#4B535C}
+.grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));
+  gap:16px 2px;padding:2px 2px 2px;
+}
+.tile{
+  background:none;border:none;padding:0;margin:0;
+  display:flex;flex-direction:column;align-items:center;gap:7px;
+  min-width:0;color:var(--text);
+  transition:transform .12s ease;
+}
+.tile:active{transform:scale(.93)}
+.ti{
+  position:relative;width:56px;height:56px;border-radius:16px;
+  display:grid;place-items:center;
+  font-size:23px;font-weight:600;letter-spacing:0;
+  background:rgba(76,141,255,.13);color:var(--accent);
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset;
+}
+.ti .pic{
+  position:absolute;inset:0;border-radius:inherit;
+  background-size:cover;background-position:center;
+}
+.ti .dot{
+  position:absolute;right:-1px;bottom:-1px;
+  width:9px;height:9px;border-radius:50%;
+  border:2px solid var(--bg);background:transparent;display:none;
+}
+.ti .dot.on{display:block}
+.ti .dot.ok{background:var(--ok)}
+.ti .dot.bad{background:var(--err)}
+.ti .dot.warn{background:var(--warn)}
+.tn{
+  font-size:12px;line-height:1.3;max-width:100%;text-align:center;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#C7D1DC;
+}
+
+/* 编辑态。
+   不用 iOS 那种抖动：图标一直在动，20px 的 × 会变成本来就点不中。
+   缩一圈 + 角标 + 底部提示条，辨识度够了，手指也不用追。 */
+body.editing .tile .ti{
+  transform:scale(.9);opacity:.94;
+  transition:transform .16s ease,opacity .16s ease;
+}
+body.editing .tile:active .ti{transform:scale(.84)}
+body.editing .tile.drag{z-index:30;position:relative}
+body.editing .tile.drag .ti{box-shadow:0 14px 30px rgba(0,0,0,.55);opacity:1}
+.ti .x{
+  position:absolute;left:-7px;top:-7px;width:22px;height:22px;border-radius:50%;
+  background:#3A424C;color:#EAEFF5;font-size:14px;line-height:20px;text-align:center;
+  border:1px solid #0B0D10;display:none;
+}
+body.editing .ti .x{display:block}
+.tile.ghost{opacity:.4}
+
+.edbar{
+  position:fixed;left:14px;right:14px;z-index:40;
+  bottom:calc(18px + env(safe-area-inset-bottom));
+  display:none;align-items:center;gap:10px;
+  background:rgba(27,33,41,.94);border:1px solid var(--line);
+  border-radius:14px;padding:9px 10px 9px 14px;
+  box-shadow:0 10px 30px rgba(0,0,0,.5);backdrop-filter:blur(8px);
+}
+body.editing .edbar{display:flex}
+.edbar span{flex:1;font-size:12.5px;color:var(--dim)}
+.edbar button{padding:7px 16px;font-size:13.5px}
+
+/* ---------------------------------------------------------------- 卡片 */
+
+.cwrap{margin-top:24px}
+.cgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:8px 2px 2px}
+.card{
+  text-align:left;background:var(--panel);border:1px solid var(--line);
+  border-radius:13px;padding:12px 13px;min-width:0;
+  display:flex;flex-direction:column;gap:3px;
+}
+.card .ch{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim)}
+.card .ch b{
+  font-weight:550;color:#C7D1DC;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;min-width:0;
+}
+.card .ch i{width:6px;height:6px;border-radius:50%;flex:0 0 auto;margin-left:auto}
+.card .cv{
+  font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;
+  line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.card .cf{
+  font-size:11px;color:#5C6773;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.card.off .cv{color:#4B535C}
+
+/* ---------------------------------------------------------------- 面板 */
+
+.sheet{
+  position:fixed;inset:0;z-index:60;display:none;
+  background:rgba(0,0,0,.55);backdrop-filter:blur(3px);
+}
+.sheet.on{display:block}
+.panel{
+  position:absolute;left:0;right:0;bottom:0;max-height:82vh;
+  background:var(--panel);border-top:1px solid var(--line);
+  border-radius:18px 18px 0 0;display:flex;flex-direction:column;
+  animation:up .24s cubic-bezier(.2,.8,.3,1) both;
+}
+@keyframes up{from{transform:translateY(100%)}to{transform:none}}
+.ph{
+  display:flex;align-items:center;gap:10px;padding:15px 16px 11px;
+  border-bottom:1px solid var(--line);
+}
+.ph b{flex:1;font-size:14.5px;font-weight:600;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph button{padding:5px 11px;font-size:13px}
+pre{
+  margin:0;padding:14px 16px calc(20px + env(safe-area-inset-bottom));
+  overflow:auto;flex:1;
+  font:12px/1.65 ui-monospace,Menlo,Consolas,monospace;
+  color:#B9C4D0;white-space:pre-wrap;word-break:break-word;
+  -webkit-user-select:text;user-select:text;
+}
+
+/* 菜单 */
+.mlist{padding:4px 0 calc(12px + env(safe-area-inset-bottom));overflow:auto;flex:1}
+.mrow{
+  display:flex;align-items:center;gap:12px;width:100%;
+  background:none;border:none;border-radius:0;text-align:left;
+  padding:14px 18px;font-size:15px;
+}
+.mrow:active{background:#1E252D}
+.mrow small{margin-left:auto;color:#5C6773;font-size:11.5px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46%}
+.mrow.danger{color:#FFA3A3}
+.msep{height:1px;background:var(--line);margin:4px 16px}
+
+.toast{
+  position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));
+  transform:translate(-50%,10px);z-index:80;
+  background:#232B34;border:1px solid var(--line);
+  padding:9px 17px;border-radius:22px;font-size:13px;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;
+  box-shadow:0 8px 26px rgba(0,0,0,.45);max-width:88vw;
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+.empty{
+  padding:46px 22px;text-align:center;color:var(--dim);font-size:13px;
+  border:1px dashed var(--line);border-radius:var(--r);margin:14px 4px;
+}
+.empty b{display:block;color:var(--text);margin-bottom:6px;font-weight:550}
+.empty code{
+  font-family:ui-monospace,Menlo,monospace;font-size:12px;
+  background:var(--panel2);padding:2px 6px;border-radius:5px;
+}
+
+/* 存储 / 拓扑 */
+.sbody{padding:14px 16px calc(22px + env(safe-area-inset-bottom));overflow:auto;flex:1}
+.stot{display:flex;align-items:baseline;gap:10px}
+.stot b{font-size:23px;font-weight:650;font-variant-numeric:tabular-nums}
+.stot span{color:var(--dim);font-size:12px}
+.sparts{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0 4px}
+.sparts span{
+  font-size:11.5px;color:var(--dim);background:var(--panel2);
+  border:1px solid var(--line);border-radius:7px;padding:2px 8px;
+  font-variant-numeric:tabular-nums;
+}
+.sh{
+  font-size:11.5px;color:var(--dim);margin:20px 2px 8px;letter-spacing:.4px;
+  display:flex;justify-content:space-between;align-items:baseline;
+}
+.sh em{font-style:normal;color:#5C6773}
+.srow{
+  background:var(--panel2);border:1px solid var(--line);border-radius:11px;
+  padding:11px 12px;margin-bottom:8px;
+}
+.shd{display:flex;align-items:baseline;gap:8px}
+.shd b{
+  font-size:14px;font-weight:550;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.shd span{margin-left:auto;color:var(--dim);font-size:11.5px;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.smeta{color:var(--dim);font-size:11.5px;margin-top:3px;
+  font-variant-numeric:tabular-nums;word-break:break-word}
+.sbar{height:3px;background:#0F1317;border-radius:3px;margin-top:9px;overflow:hidden}
+.sbar i{display:block;height:100%;background:var(--accent);border-radius:3px;min-width:2px}
+.sacts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.sacts button{padding:5px 11px;font-size:12.5px;border-radius:8px}
+.snote{color:#5C6773;font-size:11.5px;line-height:1.7;margin:6px 2px 0}
+.snote code{font-family:ui-monospace,Menlo,monospace;word-break:break-all;color:#6E7A87}
+"""
+
+
+JS = """
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function rgba(hex, a){
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+  if(!m) return `rgba(76,141,255,${a})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;
+}
+
+const STATE_TXT = {running:'已加载', idle:'未加载', error:'出错', invalid:'配置无效'};
+const DOT_CLS = {running:'ok', error:'bad', invalid:'warn'};
+
+let DATA = window.__BOOT__ || {exts: [], desktop: {order: [], hidden: []}};
+let EDITING = false;
+let CARDS = [];
+
+function fmt(n){
+  n = Number(n) || 0;
+  if(n < 1024) return n + ' B';
+  const u = ['KB','MB','GB','TB'];
+  let i = -1;
+  do { n /= 1024; i++; } while(n >= 1024 && i < u.length - 1);
+  return (n >= 10 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
+}
+
+function toast(msg, ms = 1900){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+async function api(path, opts = {}){
+  const r = await fetch(path, {cache:'no-store', ...opts});
+  const ct = r.headers.get('content-type') || '';
+  if(ct.includes('json')) return await r.json();
+  const text = await r.text();
+  throw new Error(text.slice(0, 200) || ('HTTP ' + r.status));
+}
+
+/** 有序、未隐藏的扩展，按 desktop.order 排。 */
+function ordered(){
+  const byId = {};
+  DATA.exts.forEach(e => { byId[e.id] = e; });
+  const order = (DATA.desktop.order || []).filter(id => byId[id]);
+  const rest = DATA.exts.map(e => e.id).filter(id => !order.includes(id)).sort();
+  const hidden = new Set(DATA.desktop.hidden || []);
+  return order.concat(rest).filter(id => !hidden.has(id)).map(id => byId[id]);
+}
+
+function groups(list){
+  const out = [];
+  list.forEach(e => {
+    const g = (e.desktop && e.desktop.group) || '';
+    let b = out.find(x => x.name === g);
+    if(!b){ b = {name: g, items: []}; out.push(b); }
+    b.items.push(e);
+  });
+  return out;
+}
+
+function tile(e){
+  const color = e.color || '#4C8DFF';
+  const initial = (e.name || e.id).trim().slice(0, 1).toUpperCase();
+  const dotCls = DOT_CLS[e.state] || '';
+  return `<button class="tile" data-id="${esc(e.id)}">
+    <div class="ti" style="background:${rgba(color,.14)};color:${color}">
+      <span>${esc(initial)}</span>
+      ${e.hasIcon ? `<i class="pic" style="background-image:url('/api/exts/${esc(e.id)}/icon')"></i>` : ''}
+      <i class="dot ${dotCls ? 'on ' + dotCls : ''}"></i>
+      <i class="x">×</i>
+    </div>
+    <div class="tn">${esc(e.name || e.id)}</div>
+  </button>`;
+}
+
+function render(){
+  const list = ordered();
+  const s = DATA.stats || {};
+
+  $('#sub').innerHTML = [
+    `内核 ${esc(DATA.kernel || '')}`,
+    `${s.total || 0} 个扩展`,
+    `${s.running || 0} 已加载`,
+    s.failed ? `${s.failed} 失败` : null,
+  ].filter(Boolean).map(x => `<span>${x}</span>`).join('');
+
+  if(!list.length){
+    $('#desk').innerHTML = `<div class="empty">
+      <b>桌面是空的</b>
+      把扩展目录放进 <code>plugins/</code>，或从右上角导入 zip<br>
+      然后点「重扫」
+    </div>`;
+    return;
+  }
+
+  const gs = groups(list);
+  const single = gs.length === 1 && !gs[0].name;
+
+  $('#desk').innerHTML = gs.map(g => `
+    ${single ? '' : `<div class="gh"><span>${esc(g.name || '其他')}</span></div>`}
+    <div class="grid">${g.items.map(tile).join('')}</div>
+  `).join('');
+
+  bindGrid();
+}
+
+// ---------------------------------------------------------------- 桌面交互
+
+let press = null;
+let drag = null;
+
+function bindGrid(){
+  document.querySelectorAll('.grid').forEach(g => {
+    g.addEventListener('pointerdown', onDown);
+  });
+}
+
+function onDown(e){
+  const t = e.target.closest('.tile');
+  if(!t || e.button > 0) return;
+
+  // 编辑态左上角的 ×：从桌面移除
+  if(EDITING && e.target.closest('.x')){
+    e.preventDefault();
+    e.stopPropagation();
+    hideExt(t.dataset.id);
+    return;
+  }
+
+  if(EDITING){ startDrag(e, t); return; }
+
+  press = {
+    el: t, id: t.dataset.id,
+    x: e.clientX, y: e.clientY,
+    fired: false,
+    timer: setTimeout(() => {
+      if(!press) return;
+      press.fired = true;
+      openMenu(press.id);
+    }, 460),
+  };
+  window.addEventListener('pointerup', onUp, {once: true});
+  window.addEventListener('pointercancel', cancelPress, {once: true});
+}
+
+function cancelPress(){
+  if(press){ clearTimeout(press.timer); press = null; }
+}
+
+function onUp(e){
+  window.removeEventListener('pointercancel', cancelPress);
+  const p = press;
+  press = null;
+  if(!p) return;
+  clearTimeout(p.timer);
+  if(p.fired) return;                 // 长按已经弹了菜单，这次不算点击
+  const moved = Math.hypot(e.clientX - p.x, e.clientY - p.y);
+  if(moved > 10) return;
+  openExt(p.id, '/');
+}
+
+function startDrag(e, t){
+  e.preventDefault();
+  t.setPointerCapture?.(e.pointerId);
+  const r = t.getBoundingClientRect();
+  drag = {
+    el: t, id: t.dataset.id,
+    x: e.clientX, y: e.clientY,
+    baseX: 0, baseY: 0,
+    grid: t.parentNode,
+    moved: false,
+  };
+  t.classList.add('drag');
+  t.addEventListener('pointermove', onDrag);
+  t.addEventListener('pointerup', endDrag, {once: true});
+  t.addEventListener('pointercancel', endDrag, {once: true});
+}
+
+function onDrag(e){
+  if(!drag) return;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  if(Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+  drag.el.style.transform =
+    `translate(${drag.baseX + dx}px, ${drag.baseY + dy}px) scale(1.08)`;
+
+  // 找手指下面的另一个图标。先把自己设成不挡路，再问 elementFromPoint
+  drag.el.style.pointerEvents = 'none';
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  drag.el.style.pointerEvents = '';
+
+  const other = under && under.closest ? under.closest('.tile') : null;
+  if(!other || other === drag.el || other.parentNode !== drag.grid) return;
+
+  // 记下交换前的画面位置，交换后把差值补进基准偏移，
+  // 否则图标会在手指底下瞬移一下
+  const before = drag.el.getBoundingClientRect();
+  const a = [...drag.grid.children];
+  const i = a.indexOf(drag.el);
+  const j = a.indexOf(other);
+  if(i < 0 || j < 0) return;
+  if(i < j) drag.grid.insertBefore(drag.el, other.nextElementSibling);
+  else drag.grid.insertBefore(drag.el, other);
+  const after = drag.el.getBoundingClientRect();
+  drag.baseX += before.left - after.left;
+  drag.baseY += before.top - after.top;
+  drag.el.style.transform =
+    `translate(${drag.baseX + dx}px, ${drag.baseY + dy}px) scale(1.08)`;
+}
+
+function endDrag(){
+  if(!drag) return;
+  const el = drag.el;
+  el.removeEventListener('pointermove', onDrag);
+  el.style.transform = '';
+  el.classList.remove('drag');
+  const moved = drag.moved;
+  drag = null;
+  if(moved) saveOrder();
+}
+
+function saveOrder(){
+  const visible = [...document.querySelectorAll('.tile')].map(x => x.dataset.id);
+  const hidden = [...(DATA.desktop.hidden || [])].filter(id => !visible.includes(id));
+  const order = visible.concat(hidden);
+  DATA.desktop.order = order;
+  DATA.desktop.hidden = hidden;
+  post('/api/desktop', {order, hidden}).catch(e => toast('顺序没保存：' + e.message));
+}
+
+function toggleEdit(on){
+  EDITING = on === undefined ? !EDITING : on;
+  document.body.classList.toggle('editing', EDITING);
+  if(!EDITING) saveOrder();
+}
+
+async function hideExt(id){
+  const hidden = (DATA.desktop.hidden || []).concat([id]);
+  DATA.desktop.hidden = hidden;
+  try{
+    await post('/api/desktop', {order: DATA.desktop.order, hidden});
+    render();
+    toast(`已从桌面移除 ${id}，可在菜单里恢复`);
+  }catch(e){ toast('没能保存：' + e.message); }
+}
+
+// ---------------------------------------------------------------- 菜单
+
+function menuRow(label, note, code, cls){
+  return `<button class="mrow ${cls || ''}" onclick="${code}">
+    <span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ''}
+  </button>`;
+}
+
+function openMenu(id){
+  const e = DATA.exts.find(x => x.id === id);
+  if(!e) return;
+  $('#menuTitle').textContent = e.name || e.id;
+
+  const rows = [];
+  rows.push(menuRow('打开', e.hasWeb ? '' : '无界面', `closeMenu();openExt('${esc(id)}','/')`));
+
+  (e.shortcuts || []).forEach(s => {
+    rows.push(menuRow(s.name, '›', `closeMenu();openExt('${esc(id)}','${esc(s.path)}')`));
+  });
+
+  rows.push('<div class="msep"></div>');
+  rows.push(menuRow('置顶', '', `closeMenu();pin('${esc(id)}')`));
+  rows.push(menuRow('从桌面移除', '', `closeMenu();hideExt('${esc(id)}')`));
+
+  rows.push('<div class="msep"></div>');
+  if(e.state === 'running'){
+    rows.push(menuRow('停止运行', '退出内存', `closeMenu();stop_('${esc(id)}')`));
+    rows.push(menuRow('重载', e.loadMs ? `${e.loadMs}ms` : '', `closeMenu();reload_('${esc(id)}')`));
+  }else{
+    rows.push(menuRow('加载', STATE_TXT[e.state] || e.state, `closeMenu();load_('${esc(id)}')`));
+  }
+  rows.push(menuRow('查看日志', '', `closeMenu();showLogs('${esc(id)}')`));
+
+  if(e.error){
+    rows.push('<div class="msep"></div>');
+    rows.push(`<div class="snote" style="padding:0 18px 10px">${esc(e.error)}</div>`);
+  }
+
+  $('#menuBody').innerHTML = rows.join('');
+  $('#menu').classList.add('on');
+}
+
+function closeMenu(){ $('#menu').classList.remove('on'); }
+
+function openMain(){
+  const hidden = DATA.desktop.hidden || [];
+  const rows = [
+    menuRow('导入 zip', '', 'closeMenu();doImport()'),
+    menuRow('重扫目录', '', 'closeMenu();refresh()'),
+    '<div class="msep"></div>',
+    menuRow('存储', '占用与清理', 'closeMenu();showStore()'),
+    menuRow('通信拓扑', '服务与订阅', 'closeMenu();showTopo()'),
+    '<div class="msep"></div>',
+    menuRow(EDITING ? '完成编辑' : '编辑桌面', '拖动排序、移除图标',
+      `closeMenu();toggleEdit(${EDITING ? 'false' : 'true'})`),
+  ];
+  if(hidden.length){
+    rows.push('<div class="msep"></div>');
+    rows.push(`<div class="snote" style="padding:2px 18px 4px">已隐藏</div>`);
+    hidden.forEach(id => {
+      const e = DATA.exts.find(x => x.id === id);
+      if(e) rows.push(menuRow(e.name || id, '点一下恢复',
+        `closeMenu();restore('${esc(id)}')`));
+    });
+  }
+  $('#menuTitle').textContent = 'Potential';
+  $('#menuBody').innerHTML = rows.join('');
+  $('#menu').classList.add('on');
+}
+
+function closeMain(){ $('#menu').classList.remove('on'); }
+
+async function pin(id){
+  const order = [id].concat((DATA.desktop.order || []).filter(x => x !== id));
+  DATA.desktop.order = order;
+  try{
+    await post('/api/desktop', {order, hidden: DATA.desktop.hidden});
+    render();
+    toast('已置顶');
+  }catch(e){ toast('没能保存：' + e.message); }
+}
+
+async function restore(id){
+  const hidden = (DATA.desktop.hidden || []).filter(x => x !== id);
+  DATA.desktop.hidden = hidden;
+  try{
+    await post('/api/desktop', {order: DATA.desktop.order, hidden});
+    render();
+    toast('已放回桌面');
+  }catch(e){ toast('没能保存：' + e.message); }
+}
+
+// ---------------------------------------------------------------- 打开
+
+/**
+ * 打开扩展。优先走宿主桥：JS 发起的 location 导航未必会进
+ * shouldOverrideUrlLoading，漏过去就会把桌面顶掉。
+ * 没有桥时（浏览器里调试）退回普通跳转。
+ */
+function openExt(id, path){
+  const p = path || '/';
+  if(window.Shell && window.Shell.open){
+    try { window.Shell.open(id, p); return; } catch(_){ /* 落到下面 */ }
+  }
+  location.href = `/ext/${encodeURIComponent(id)}${p.startsWith('/') ? p : '/' + p}`;
+}
+
+// ---------------------------------------------------------------- 卡片
+
+async function refreshCards(){
+  if(document.hidden) return;
+  try{
+    const d = await api('/api/cards');
+    const cards = (d.cards || []).filter(c => !(DATA.desktop.hidden || []).includes(c.id));
+    CARDS = cards;
+    renderCards();
+  }catch(_){ /* 卡片是锦上添花，拿不到就不显示 */ }
+}
+
+function renderCards(){
+  const box = $('#cards');
+  if(!CARDS.length){ box.innerHTML = ''; return; }
+
+  box.innerHTML = `<div class="gh"><span>卡片</span></div>
+    <div class="cgrid">${CARDS.map(c => {
+      const off = c.state !== 'running';
+      const val = off ? '—' : (c.error ? '!' : (c.value ?? '—'));
+      const foot = off
+        ? (STATE_TXT[c.state] || c.state)
+        : (c.error || c.hint || '');
+      const dot = DOT_CLS[c.state] || '';
+      return `<button class="card ${off ? 'off' : ''}" data-id="${esc(c.id)}">
+        <div class="ch"><b>${esc(c.title || c.name)}</b>
+          <i style="background:${dot ? `var(--${dot === 'ok' ? 'ok' : dot === 'bad' ? 'err' : 'warn'})` : 'transparent'}"></i>
+        </div>
+        <div class="cv">${esc(String(val))}</div>
+        <div class="cf">${esc(foot)}</div>
+      </button>`;
+    }).join('')}</div>`;
+
+  box.querySelectorAll('.card').forEach(el => {
+    el.addEventListener('click', () => openExt(el.dataset.id, '/'));
+  });
+}
+
+// ---------------------------------------------------------------- 数据
+
+async function load(){
+  try{
+    const [ext, state] = await Promise.all([
+      api('/api/exts').catch(() => null),
+      api('/api/state').catch(() => ({})),
+    ]);
+    if(!ext) throw new Error('内核没有响应');
+    DATA = {...ext, ...state};
+    render();
+    refreshCards();
+  }catch(e){ toast('读取失败：' + e.message, 3200); }
+}
+
+const post = (path, body) => api(path, {
+  method: 'POST',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify(body || {}),
+});
+
+async function refresh(btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await api('/api/exts/refresh', {method:'POST'});
+    DATA = {...DATA, ...d};
+    render();
+    toast(`已重扫，${d.exts.length} 个扩展`);
+  }catch(e){ toast('重扫失败：' + e.message); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function load_(id, btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await api(`/api/exts/${id}/load`, {method:'POST'});
+    const e = d.ext;
+    toast(e.state === 'running' ? `已加载 ${e.loadMs}ms`
+          : `加载失败：${e.error || ''}`, e.state === 'running' ? 1900 : 3600);
+    await load();
+  }catch(e){ toast('加载失败：' + e.message); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function stop_(id, btn){
+  btn && (btn.disabled = true);
+  try{
+    await api(`/api/exts/${id}/unload`, {method:'POST'});
+    toast(`已停止 ${id} · 再次打开会重新加载`, 2600);
+    await load();
+  }catch(e){ toast('停止失败：' + e.message, 3200); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function reload_(id, btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await api(`/api/exts/${id}/reload`, {method:'POST'});
+    const e = d.ext;
+    toast(e.state === 'running' ? `已重载 ${e.loadMs}ms`
+          : `重载失败：${e.error || ''}`);
+    await load();
+  }catch(e){ toast('重载失败：' + e.message); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function showLogs(id){
+  $('#logTitle').textContent = `${id} · 日志`;
+  $('#logBody').textContent = '加载中…';
+  $('#log').classList.add('on');
+  try{
+    const d = await api(`/api/exts/${id}/logs`);
+    $('#logBody').textContent = d.text || '（暂无日志）';
+  }catch(e){ $('#logBody').textContent = '读取失败：' + e.message; }
+}
+
+function closeLog(){ $('#log').classList.remove('on'); }
+
+async function copyLogs(){
+  const txt = $('#logBody').textContent;
+  try{
+    await navigator.clipboard.writeText(txt);
+    toast('已复制');
+  }catch(_){
+    const r = document.createRange();
+    r.selectNodeContents($('#logBody'));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    toast('已选中，长按复制');
+  }
+}
+
+function doImport(){
+  if(window.Shell && window.Shell.pickZip){
+    window.Shell.pickZip();
+    toast('选择 zip 文件…');
+  }else{
+    toast('当前环境不支持文件选择');
+  }
+}
+
+window.__importResult = async function(d){
+  if(!d) return;
+  if(d.ok){
+    toast(d.message || '导入成功');
+    await load();
+  }else{
+    toast('导入失败：' + (d.error || '未知原因'), 3600);
+  }
+};
+
+// ---------------------------------------------------------------- 存储
+
+function showStore(){ $('#store').classList.add('on'); storeLoad(); }
+function closeStore(){ $('#store').classList.remove('on'); }
+
+async function storeLoad(btn){
+  btn && (btn.disabled = true);
+  const el = $('#storeBody');
+  if(!el.innerHTML.trim()) el.innerHTML = '<div class="snote">统计中…</div>';
+  try{ renderStore(await api('/api/storage')); }
+  catch(e){ el.innerHTML = `<div class="snote">读取失败：${esc(e.message)}</div>`; }
+  finally{ btn && (btn.disabled = false); }
+}
+
+/** 破坏性操作要点两下：第一次只把按钮文字换成确认语，3.5 秒内再点才执行。 */
+function confirmAct(btn, label, fn){
+  if(btn.dataset.armed === '1'){
+    btn.dataset.armed = '';
+    btn.disabled = true;
+    fn();
+    return;
+  }
+  btn.dataset.armed = '1';
+  btn.dataset.old = btn.textContent;
+  btn.dataset.cls = btn.className;
+  btn.textContent = label;
+  btn.className = 'danger';
+  clearTimeout(btn._t);
+  btn._t = setTimeout(() => {
+    if(btn.dataset.armed !== '1') return;
+    btn.dataset.armed = '';
+    btn.textContent = btn.dataset.old;
+    btn.className = btn.dataset.cls;
+  }, 3500);
+}
+
+function crow(title, bytes, note, code){
+  return `<div class="srow">
+    <div class="shd"><b>${title}</b><span>${fmt(bytes)}</span></div>
+    <div class="smeta">${esc(note)}</div>
+    <div class="sacts"><button class="ghost" onclick="${code}">清理</button></div>
+  </div>`;
+}
+
+function renderStore(d){
+  const exts = d.exts || [];
+  const parts = d.parts || {};
+  const max = Math.max(1, ...exts.map(e => e.total));
+  const cacheAll = exts.reduce((a, e) => a + e.cache, 0);
+  const orphanBytes = (d.orphans || []).reduce((a, o) => a + o.bytes, 0);
+
+  const rows = exts.length ? exts.map(e => {
+    const line = [`代码 ${fmt(e.code)}`];
+    if(e.data) line.push(`数据 ${fmt(e.data)}`);
+    if(e.log) line.push(`日志 ${fmt(e.log)}`);
+
+    const inner = [];
+    if(e.kv) inner.push(`kv ${fmt(e.kv)}`);
+    if(e.db) inner.push(`db ${fmt(e.db)}`);
+    if(e.files) inner.push(`files ${fmt(e.files)}`);
+    if(e.cache) inner.push(`cache ${fmt(e.cache)}`);
+
+    return `<div class="srow">
+      <div class="shd"><b>${esc(e.name)}</b><span>${fmt(e.total)}</span></div>
+      <div class="smeta">${line.join(' · ')}</div>
+      ${inner.length ? `<div class="smeta">其中 ${inner.join(' · ')}</div>` : ''}
+      <div class="sbar"><i style="width:${Math.max(2, Math.round(e.total / max * 100))}%"></i></div>
+      <div class="sacts">
+        <button onclick="act('${e.id}','cache',this)" ${e.cache ? '' : 'disabled'}>清缓存</button>
+        <button class="danger"
+          onclick="confirmAct(this,'确认清空',() => act('${e.id}','data',this))"
+          ${e.data ? '' : 'disabled'}>清数据</button>
+        <button class="ghost"
+          onclick="confirmAct(this,'确认删除',() => delExt('${e.id}'))">删除</button>
+      </div>
+    </div>`;
+  }).join('') : '<div class="snote">还没有扩展。</div>';
+
+  const clean = [];
+  if(cacheAll) clean.push(crow('全部缓存', cacheAll, '各扩展 cache/ 里可再生的文件', "wipe('caches', this)"));
+  if(d.tmp && d.tmp.bytes) clean.push(crow('临时文件', d.tmp.bytes, '导入 zip 的解压残留，启动时也会自动清', "wipe('tmp', this)"));
+  if(d.backup && d.backup.count) clean.push(crow('安装备份', d.backup.bytes,
+    `${d.backup.count} 个文件 · 每个扩展保留最近 10 次`, "wipe('backups', this)"));
+  if(d.orphans && d.orphans.length) clean.push(crow('残留数据', orphanBytes,
+    `${d.orphans.map(o => o.id).join('、')} 没有对应的扩展代码`, "wipe('orphans', this)"));
+  if(parts.logs) clean.push(crow('日志', parts.logs, '每个文件上限 256 KB，超出自动砍半', "wipe('logs', this)"));
+
+  const p = d.paths || {};
+  const paths = [
+    ['代码', p.plugins], ['数据', p.extdata], ['日志', p.logs], ['临时', p.tmp], ['备份', p.backups],
+  ].filter(x => x[1]).map(([k, v]) => `${k}  ${esc(v)}`).join('<br>');
+
+  const disk = d.disk && d.disk.free ? `可用 ${fmt(d.disk.free)} / 共 ${fmt(d.disk.total)}` : '';
+
+  $('#storeBody').innerHTML = `
+    <div class="stot"><b>${fmt(d.total)}</b><span>${disk}</span></div>
+    <div class="sparts">
+      <span>代码 ${fmt(parts.code)}</span>
+      <span>数据 ${fmt(parts.data)}</span>
+      <span>日志 ${fmt(parts.logs)}</span>
+      <span>备份 ${fmt(parts.backup)}</span>
+      <span>临时 ${fmt(parts.tmp)}</span>
+      <span>共享 ${fmt(parts.store)}</span>
+    </div>
+    <div class="sh"><span>扩展</span><em>危险操作点两下</em></div>
+    ${rows}
+    <div class="sh"><span>可清理</span><em>${clean.length ? '' : '没有多余的东西'}</em></div>
+    ${clean.join('')}
+    <div class="sh"><span>位置</span></div>
+    <div class="snote"><code>${paths}</code></div>
+    <div class="snote">清数据 = 删 kv.json、data.sqlite3、files/ 与 cache/，代码保留；
+      清缓存只删 cache/；删除扩展默认保留数据，之后可在「残留数据」里彻底清掉。</div>
+  `;
+}
+
+async function act(id, what, btn){
+  try{
+    const d = await post(`/api/exts/${id}/${what === 'cache' ? 'clear-cache' : 'clear-data'}`);
+    if(!d.ok){ toast(d.error || '清理失败', 3200); return; }
+    toast(what === 'data'
+      ? `已清空数据，释放 ${fmt(d.freed)} · 扩展已停止`
+      : `已清缓存，释放 ${fmt(d.freed)}`, 2600);
+    await storeLoad();
+    await load();
+  }catch(e){ toast('清理失败：' + e.message, 3200); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function wipe(what, btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await post('/api/storage/clear', {what});
+    if(!d.ok){ toast(d.error || '清理失败', 3200); return; }
+    toast(`已清理${d.what || ''}，释放 ${fmt(d.freed)}`, 2400);
+    await storeLoad();
+    await load();
+  }catch(e){ toast('清理失败：' + e.message, 3200); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function delExt(id){
+  try{
+    const d = await api(`/api/exts/${id}?keepData=1`, {method: 'DELETE'});
+    if(!d.ok){ toast(d.error || '删除失败', 3200); return; }
+    toast(`已删除 ${id}，数据保留在「残留数据」里`, 3200);
+    await storeLoad();
+    await load();
+  }catch(e){ toast('删除失败：' + e.message, 3200); }
+}
+
+// ---------------------------------------------------------------- 拓扑
+
+function showTopo(){ $('#topo').classList.add('on'); topoLoad(); }
+function closeTopo(){ $('#topo').classList.remove('on'); }
+
+async function topoLoad(btn){
+  btn && (btn.disabled = true);
+  const el = $('#topoBody');
+  if(!el.innerHTML.trim()) el.innerHTML = '<div class="snote">读取中…</div>';
+  try{ renderTopo(await api('/api/topology')); }
+  catch(e){ el.innerHTML = `<div class="snote">读取失败：${esc(e.message)}</div>`; }
+  finally{ btn && (btn.disabled = false); }
+}
+
+function renderTopo(d){
+  const svc = d.services || [];
+  const subs = d.subscriptions || [];
+  const st = d.store || {};
+  const b = d.bus || {};
+  const owners = st.owners || [];
+  const subCount = subs.reduce((a, x) => a + (x.count || 0), 0);
+
+  const svcRows = svc.length ? svc.map(x => `
+    <div class="srow">
+      <div class="shd"><b>${esc(x.name)}</b><span>${esc(x.owner)}</span></div>
+      <div class="smeta">调用 ${x.calls || 0} 次${x.errors ? ` · ${x.errors} 次失败` : ''}</div>
+      <div class="sparts">${(x.methods || []).map(m => `<span>${esc(m)}</span>`).join('') || '<span>可调用</span>'}</div>
+    </div>`).join('') : '<div class="snote">还没有扩展注册服务。</div>';
+
+  const subRows = subs.length ? subs.map(x => `
+    <div class="srow">
+      <div class="shd"><b>${esc(x.pattern)}</b><span>${x.count} 个订阅者</span></div>
+      <div class="smeta">${esc((x.subs || []).join('、'))}</div>
+    </div>`).join('') : '<div class="snote">还没有扩展订阅事件。</div>';
+
+  const storeRows = owners.length ? owners.map(x => `
+    <div class="srow">
+      <div class="shd"><b>${esc(x.owner)}</b><span>${x.keys} 个 · ${fmt(x.bytes)}</span></div>
+    </div>`).join('') : '<div class="snote">共享存储是空的。</div>';
+
+  $('#topoBody').innerHTML = `
+    <div class="stot"><b>${svc.length}</b><span>个服务 · ${subCount} 条订阅</span></div>
+    <div class="sparts">
+      <span>发布 ${b.published || 0}</span>
+      <span>投递 ${b.delivered || 0}</span>
+      <span>丢弃 ${b.dropped || 0}</span>
+      <span>失败 ${b.failed || 0}</span>
+      <span>排队 ${b.queued || 0}</span>
+    </div>
+    <div class="sh"><span>服务</span><em>谁提供，谁能调</em></div>
+    ${svcRows}
+    <div class="sh"><span>订阅</span><em>topic 模式 → 订阅者</em></div>
+    ${subRows}
+    <div class="sh"><span>共享存储</span><em>${st.keys || 0} 个键 · ${fmt(st.bytes)}</em></div>
+    ${storeRows}
+    <div class="snote">服务是同步调用，订阅是异步通知；共享存储持久化，重启后仍在。
+      删除扩展后，它的订阅和服务会自动撤销；共享键在「清数据」时一并删除。</div>
+  `;
+}
+
+// ---------------------------------------------------------------- 启动
+
+load();
+// 宿主切回桌面时会调这个（多 WebView 时页面不会重新挂载）
+window.__onShow = () => { load(); };
+addEventListener('pageshow', e => { if(e.persisted) load(); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden) load(); });
+
+// 卡片自己会变（计数器涨了），但桌面不知道，隔一会儿问一次
+setInterval(refreshCards, 15000);
+"""
+
+
+_HEAD = """<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Potential</title>
+<style>__CSS__</style>
+</head><body>
+<header>
+  <div class="title">
+    <h1>Potential</h1><span class="ver">v__VERSION__</span>
+    <button class="more" onclick="openMain()">⋯</button>
+  </div>
+  <div class="sub" id="sub"></div>
+</header>
+<main class="desk" id="desk"></main>
+<section class="desk cwrap" id="cards"></section>
+
+<div class="edbar">
+  <span>拖动图标调整顺序，点左上角 × 移除</span>
+  <button class="primary" onclick="toggleEdit(false)">完成</button>
+</div>
+
+<div class="sheet" id="menu" onclick="if(event.target===this)closeMenu()">
+  <div class="panel">
+    <div class="ph">
+      <b id="menuTitle">菜单</b>
+      <button class="ghost" onclick="closeMenu()">关闭</button>
+    </div>
+    <div class="mlist" id="menuBody"></div>
+  </div>
+</div>
+
+<div class="sheet" id="log" onclick="if(event.target===this)closeLog()">
+  <div class="panel">
+    <div class="ph">
+      <b id="logTitle">日志</b>
+      <button class="ghost" onclick="copyLogs()">复制</button>
+      <button class="ghost" onclick="closeLog()">关闭</button>
+    </div>
+    <pre id="logBody"></pre>
+  </div>
+</div>
+
+<div class="sheet" id="store" onclick="if(event.target===this)closeStore()">
+  <div class="panel">
+    <div class="ph">
+      <b>存储</b>
+      <button class="ghost" onclick="storeLoad(this)">刷新</button>
+      <button class="ghost" onclick="closeStore()">关闭</button>
+    </div>
+    <div class="sbody" id="storeBody"></div>
+  </div>
+</div>
+
+<div class="sheet" id="topo" onclick="if(event.target===this)closeTopo()">
+  <div class="panel">
+    <div class="ph">
+      <b>通信拓扑</b>
+      <button class="ghost" onclick="topoLoad(this)">刷新</button>
+      <button class="ghost" onclick="closeTopo()">关闭</button>
+    </div>
+    <div class="sbody" id="topoBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script>__JS__</script>
+</body></html>"""
+
+
+def manage_page(payload: dict, kernel_version: str) -> str:
+    """payload 是 server._ext_payload 的结果，直接嵌进页面。
+
+    首屏不再等一次 XHR：桌面在 HTML 到达时就已经画好，点图标不会点空。
+    """
+    import json as _json
+
+    boot = _json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    # </script> 出现在数据里会提前闭合脚本块
+    boot = boot.replace("</", "<\\/")
+
+    head = (
+        _HEAD.replace("__CSS__", CSS)
+        .replace("__VERSION__", kernel_version)
+    )
+    return head.replace(
+        "<script>__JS__</script>",
+        "<script>window.__BOOT__=" + boot + ";</script>\n<script>" + JS + "</script>",
+    )
+
+
+_ERROR_CSS = """
+:root{--bg:#0B0D10;--panel:#151A20;--line:#252C35;--text:#E8ECF2;
+--dim:#7F8B99;--err:#FF5C5C;--warn:#FFB020}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text)}
+body{
+  font:15px/1.6 -apple-system,"Noto Sans SC",system-ui,sans-serif;
+  display:flex;flex-direction:column;justify-content:center;
+  padding:34px 24px calc(34px + env(safe-area-inset-bottom));
+}
+h1{font-size:19px;margin:0 0 6px;font-weight:600}
+p{margin:0 0 18px;color:var(--dim);font-size:13.5px}
+pre{
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:13px 15px;font:12px/1.7 ui-monospace,Menlo,monospace;
+  color:#FFA3A3;white-space:pre-wrap;word-break:break-word;
+  max-height:50vh;overflow:auto;margin:0 0 18px;
+}
+button{
+  font:inherit;padding:11px;border-radius:11px;width:100%;
+  background:rgba(255,176,32,.12);border:1px solid rgba(255,176,32,.35);
+  color:#FFD48A;cursor:pointer;
+}
+a.back{display:block;text-align:center;margin-top:14px;color:var(--dim);
+font-size:13px;text-decoration:none}
+"""
+
+
+def _shell(title: str, body: str) -> str:
+    return f"""<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark"><title>{title}</title>
+<style>{_ERROR_CSS}</style></head><body>{body}</body></html>"""
+
+
+def broken_page(ext_id: str, message: str, detail: str = "") -> str:
+    import html as _html
+
+    tail = detail[-1800:] if detail else ""
+    body = f"""
+<h1>扩展无法加载</h1>
+<p><code>{ext_id}</code> 的配置或代码有问题</p>
+<pre>{_html.escape(message)}
+{_html.escape(tail) if tail else ''}</pre>
+<button onclick="fetch('/api/exts/{ext_id}/reload',{{method:'POST'}})
+  .then(()=>location.reload())">重试</button>
+<a class="back" href="/">返回桌面</a>"""
+    return _shell(f"{ext_id} · 出错", body)
+
+
+def no_web_page(ext) -> str:
+    m = ext.manifest or {}
+    regs = ext.registry.summary()
+    reg_txt = "\n".join(f"  {k} × {v}" for k, v in regs.items()) or "  （无）"
+    body = f"""
+<h1>{m.get('name', ext.id)}</h1>
+<p>这个扩展没有界面（manifest 未声明 web 字段），只在后台运行。</p>
+<pre>状态  {ext.state}
+版本  {m.get('version', '?')}
+注册  {ext.load_ms} ms 完成
+{reg_txt}</pre>
+<a class="back" href="/">返回桌面</a>"""
+    return _shell(m.get("name", ext.id), body)
+
+
+def not_found_page(ext_id: str) -> str:
+    body = f"""
+<h1>没有这个扩展</h1>
+<p>在 <code>plugins/</code> 里找不到 <code>{ext_id}</code></p>
+<a class="back" href="/">返回桌面</a>"""
+    return _shell("未找到", body)

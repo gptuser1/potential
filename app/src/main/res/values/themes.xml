@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Potential</string>
+
+    <style name="Theme.Shell" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_bg</item>
+        <item name="android:statusBarColor">#0B0D10</item>
+        <item name="android:navigationBarColor">#0B0D10</item>
+    </style>
+</resources>

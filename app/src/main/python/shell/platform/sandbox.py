@@ -1,0 +1,45 @@
+"""沙箱实现：把通知打到 stderr，并留一份在内存里给测试断言。
+
+不做成「什么都不做」的空实现，是因为那样测不出「通知被调用了几次、
+内容对不对」。测试需要看见副作用。
+"""
+
+import sys
+import time
+
+from .base import Platform
+
+
+class SandboxPlatform(Platform):
+
+    name = "sandbox"
+
+    def __init__(self, root: str = "."):
+        self.root = str(root)
+        self.sent = []
+
+    def notify(self, ext_id: str, title: str, body: str, tag: str = "") -> bool:
+        self.sent.append(
+            {
+                "ext": ext_id,
+                "title": title,
+                "body": body,
+                "tag": tag,
+                "at": time.time(),
+            }
+        )
+        print(f"[notify:{ext_id}] {title} — {body}", file=sys.stderr)
+        return True
+
+    def cancel(self, ext_id: str, tag: str = "") -> None:
+        self.sent = [s for s in self.sent if s["ext"] != ext_id]
+
+    def device(self) -> dict:
+        import platform as _p
+
+        return {
+            "model": _p.node(),
+            "brand": "sandbox",
+            "sdk": 0,
+            "platform": _p.platform(),
+        }

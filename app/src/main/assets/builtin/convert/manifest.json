@@ -1,0 +1,27 @@
+{
+  "id": "convert",
+  "name": "单位换算",
+  "version": "1.0.0",
+  "entry": "main",
+  "web": "web/index.html",
+  "color": "#4C8DFF",
+  "description": "长度、重量、温度、面积、数据量互转",
+  "permissions": [],
+  "shortcuts": [
+    {
+      "name": "长度",
+      "path": "/?cat=0"
+    },
+    {
+      "name": "重量",
+      "path": "/?cat=1"
+    },
+    {
+      "name": "温度",
+      "path": "/?cat=2"
+    }
+  ],
+  "desktop": {
+    "group": "工具"
+  }
+}
