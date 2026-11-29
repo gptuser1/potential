@@ -120,14 +120,14 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         platform.init(data_dir or ".", log=klog, force_sandbox=False)
         sched.init(klog)
         ports.init(klog)
-        # 看门狗要在扩展恢复之前就绪：restore 里任何一个慢 setup 之后的调用
+        # 设置要先于看门狗：用户可配置的调用时限在 settings.json 里。
+        # 看门狗仍要在扩展恢复之前就绪：restore 里慢 setup 之后的调用
         # 都该受同一个时限约束。
-        watchdog.init(klog)
+        settings.init(data_dir or ".", klog)
+        watchdog.init(klog, timeout=settings.get()["watchdogTimeout"])
 
         # 桌面布局：用户拖出来的顺序，属于内核而不是任何扩展
         desktop.init(data_dir or ".", klog)
-        # 设置要在 restore 之前就绪：全局禁用与单扩展禁用决定谁能被加载
-        settings.init(data_dir or ".", klog)
         # 远端仓库配置：只读本地配置，不在这里发网络请求
         repo.init(data_dir or ".", klog)
 

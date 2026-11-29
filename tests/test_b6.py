@@ -20,12 +20,14 @@ sys.path.insert(0, str(SRC))
 from shell import (  # noqa: E402
     backup,
     desktop,
+    httpclient,
     importer,
     loader,
     manifest as mf,
     server,
     settings,
     store as store_mod,
+    watchdog,
 )
 
 FAILS = []
@@ -117,10 +119,35 @@ print("\n[1] 设置：默认值、持久化、总开关与暂停恢复")
 s = settings.get()
 eq("默认全局启用", s["extensionsEnabled"], True)
 eq("默认没有禁用项", s["disabled"], [])
+eq("默认看门狗 5 秒", s["watchdogTimeout"], 5)
+eq("默认卡片刷新 15 秒", s["cardRefresh"], 15)
 
 status, d = jcall("GET", "/api/settings")
 eq("GET settings 200", status, 200)
 eq("API 返回默认启用", d["settings"]["extensionsEnabled"], True)
+
+status, d = jcall(
+    "POST",
+    "/api/settings",
+    {"watchdogTimeout": 9, "httpTimeout": 22, "cardRefresh": 30},
+)
+eq("保存内核参数 200", status, 200)
+eq("看门狗参数写入", d["settings"]["watchdogTimeout"], 9)
+eq("HTTP 参数写入", d["settings"]["httpTimeout"], 22)
+eq("看门狗立即生效", watchdog.get().default_timeout, 9.0)
+eq("HTTP 读取超时应用", httpclient._default_timeout(), (5, 22))
+settings.init(data)
+eq("内核参数跨重启保留", settings.get()["watchdogTimeout"], 9)
+
+status, d = jcall("POST", "/api/settings", {"watchdogTimeout": 1})
+eq("越界看门狗被拒 400", status, 400)
+eq("非法值不生效", settings.get()["watchdogTimeout"], 9)
+status, d = jcall(
+    "POST",
+    "/api/settings",
+    {"watchdogTimeout": 5, "httpTimeout": 15, "cardRefresh": 15},
+)
+eq("恢复默认内核参数", watchdog.get().default_timeout, 5.0)
 
 k.load("alpha")
 k.load("beta")
@@ -172,7 +199,7 @@ eq("禁用列表清空", settings.get()["disabled"], [])
 
 # ---------------------------------------------------------------- 新建
 
-print("\n[2] 新建扩展：模板、校验、路由")
+print("\n[2] 创建扩展：模板、校验、路由")
 
 status, d = jcall("POST", "/api/exts/create", {"id": "made", "name": "新建的"})
 eq("新建 200", status, 200)
@@ -298,7 +325,7 @@ original = d["text"]
 
 status, d = jcall("GET", "/api/exts/made/file?path=web/index.html")
 eq("读取页面 200", status, 200)
-check("页面内容含模板", "新建扩展" in d["text"], d.get("text", "")[:80])
+check("页面内容含模板", "创建扩展" in d["text"], d.get("text", "")[:80])
 
 page = "<!doctype html><html><body><h1>edited page</h1></body></html>\n"
 status, d = jcall(
@@ -426,8 +453,9 @@ print("\n[5] 页面：管理与编辑器入口")
 
 status, html = textcall("GET", "/")
 check("页面含扩展管理", "扩展管理" in html)
-check("页面含新建扩展", "新建扩展" in html)
-check("页面含引导创建", "引导创建" in html)
+check("页面含创建扩展", "创建扩展" in html)
+check("页面不含新建扩展", "新建扩展" not in html)
+check("页面含内核参数", "saveKernelSettings" in html)
 check("页面含扩展仓库", "扩展仓库" in html)
 check("页面含编辑器", "历史备份" in html and "保存" in html)
 check("页面含备份恢复", "从备份恢复" in html)

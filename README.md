@@ -17,8 +17,9 @@
 | 构建产物 | debug APK ≈ 15 MB |
 
 已完成：骨架、扩展导入/热重载/日志、九项能力面、存储管理、总线/服务/共享存储、
-桌面宫格/图标/拖动排序/快捷方式/卡片/多 WebView 返回栈、扩展管理/总开关/新建/引导创建/编辑器/全量备份恢复、
-调用级看门狗与 stopped 状态、进程级重启、WebView 缓存清理、原生启动图与冷启动日志、
+桌面宫格/图标/拖动排序/快捷方式/卡片/多 WebView 返回栈、扩展管理/总开关/创建向导/编辑器/全量备份恢复、
+可调看门狗与 stopped 状态、进程级重启、WebView 缓存清理、原生启动图与冷启动日志、
+内核参数设置（看门狗、HTTP 读取超时、卡片刷新间隔）、
 远端扩展仓库（清单、线路选择与回退、按需下载、配置与缓存）。
 
 WebView 容器已补齐文件选择、下载、`window.open` / `target="_blank"`、HTML5 视频全屏、
@@ -69,7 +70,7 @@ python3.10 -m pip install requests   # 内核 httpclient 依赖
 python3.10 tests/test_b35.py         # 67 项：存储统计与清理
 python3.10 tests/test_b4.py          # 85 项：Store / Bus / Service / 拓扑
 python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 / 深链
-python3.10 tests/test_b6.py          # 121 项：管理 / 开关 / 新建 / 引导创建 / 编辑器 / 备份
+python3.10 tests/test_b6.py          # 133 项：管理 / 开关 / 内核参数 / 创建 / 编辑器 / 备份
 python3.10 tests/test_b7.py          # 72 项：看门狗 / stopped / 缓存口径 / 启动接线
 python3.10 tests/test_repo.py        # 55 项：仓库配置 / 线路 / 清单 / 按需下载 / 更新
 ```
@@ -123,7 +124,7 @@ docs/
   EXTENSIONS.md                        扩展开发指南：清单、ctx 接口、网页、示例
   TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
-tests/                                 沙箱端到端测试（456 项）与扩展夹具
+tests/                                 沙箱端到端测试（468 项）与扩展夹具
 tools/dev_server.py                    电脑上直接跑内核
 .github/workflows/release.yml          CI：测试 → 构建 → 发 Release
 ci/debug.keystore                      固定的 debug 签名（公开，保证覆盖安装）

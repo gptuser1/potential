@@ -1,8 +1,9 @@
-"""内核设置：扩展总开关与单扩展禁用列表。
+"""内核设置：扩展总开关、单扩展禁用与少量运行时参数。
 
 只放「影响内核行为」的开关，不放扩展自己的配置。写进 files/settings.json：
 
-    {"extensionsEnabled": true, "disabled": ["lab"], "pausedRunning": []}
+    {"extensionsEnabled": true, "disabled": ["lab"], "pausedRunning": [],
+     "watchdogTimeout": 5, "cardRefresh": 15, "httpTimeout": 15}
 
 pausedRunning 不是用户设置，是总开关关闭前正在运行的集合。关闭时内核会
 把所有扩展下线，重新打开时按这份快照恢复；否则 state.json 被清空，用户
@@ -18,6 +19,13 @@ _lock = threading.RLock()
 _path = None
 _data = None
 _log = None
+
+# key: (最小, 最大, 默认)
+TUNABLES = {
+    "watchdogTimeout": (2, 120, 5),
+    "cardRefresh": (5, 600, 15),
+    "httpTimeout": (5, 300, 15),
+}
 
 
 def init(data_dir, log=None) -> dict:
@@ -53,6 +61,8 @@ def _load() -> None:
         "disabled": _ids(raw.get("disabled")),
         "pausedRunning": _ids(raw.get("pausedRunning")),
     }
+    for key in TUNABLES:
+        _data[key] = _clamp_tunable(key, raw.get(key))
 
 
 def _ids(v) -> list:
@@ -65,14 +75,43 @@ def _ids(v) -> list:
     return out
 
 
+def _clamp_tunable(key, value):
+    low, high, default = TUNABLES[key]
+    if isinstance(value, bool):
+        return default
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
+
+
+def _clean_tunable(key, value):
+    if key not in TUNABLES:
+        raise ValueError(f"未知的内核参数：{key}")
+    low, high, _ = TUNABLES[key]
+    if isinstance(value, bool):
+        raise ValueError(f"{key} 必须是整数")
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} 必须是整数") from None
+    if number < low or number > high:
+        raise ValueError(f"{key} 必须在 {low}–{high} 之间")
+    return number
+
+
 def get() -> dict:
     """返回副本。调用方改返回值不会影响内核状态。"""
     with _lock:
-        return {
+        out = {
             "extensionsEnabled": _data["extensionsEnabled"],
             "disabled": list(_data["disabled"]),
             "pausedRunning": list(_data["pausedRunning"]),
         }
+        for key in TUNABLES:
+            out[key] = _data[key]
+        return out
 
 
 def enabled() -> bool:
@@ -111,6 +150,15 @@ def set_ext_enabled(ext_id: str, value: bool) -> dict:
         return get()
 
 
+def set_tunables(values: dict) -> dict:
+    """校验全部参数后再一次性写入，避免一半新一半旧。"""
+    cleaned = {key: _clean_tunable(key, value) for key, value in values.items()}
+    with _lock:
+        _data.update(cleaned)
+        _persist()
+        return get()
+
+
 def take_paused_running() -> list:
     """总开关重新打开时取走快照；取一次就清空，避免重复恢复。"""
     with _lock:
@@ -128,6 +176,8 @@ def _persist() -> None:
         "disabled": _data["disabled"][:512],
         "pausedRunning": _data["pausedRunning"][:512],
     }
+    for key in TUNABLES:
+        payload[key] = _data[key]
     try:
         tmp = _path.with_name("settings.json.tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")

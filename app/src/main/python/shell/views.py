@@ -249,6 +249,11 @@ pre{
 .sbar i{display:block;height:100%;background:var(--accent);border-radius:3px;min-width:2px}
 .sacts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
 .sacts button{padding:5px 11px;font-size:12.5px;border-radius:8px}
+.ksgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:9px}
+.ksgrid label{display:flex;flex-direction:column;gap:4px;color:var(--dim);font-size:11px}
+.knum{width:100%;padding:7px 8px;border-radius:8px;border:1px solid var(--line);
+  background:#0E1216;color:var(--text);font:13px ui-monospace,Menlo,monospace;outline:none}
+.knum:focus{border-color:var(--accent)}
 .snote{color:#5C6773;font-size:11.5px;line-height:1.7;margin:6px 2px 0}
 .snote code{font-family:ui-monospace,Menlo,monospace;word-break:break-all;color:#6E7A87}
 
@@ -688,9 +693,8 @@ function openMain(){
   const hidden = DATA.desktop.hidden || [];
   const rows = [
     menuRow('管理扩展', '启停 / 权限 / 体积 / 备份', 'closeMenu();openManage()'),
-    menuRow('新建扩展', '生成模板', 'closeMenu();openNew()'),
-  menuRow('引导创建', '按步骤填清单、代码与页面', 'closeMenu();openWizard()'),
-  menuRow('扩展仓库', '从远端获取 / 更新扩展', 'closeMenu();openRepo()'),
+    menuRow('创建扩展', '按步骤填清单、代码与页面', 'closeMenu();openWizard()'),
+    menuRow('扩展仓库', '从远端获取 / 更新扩展', 'closeMenu();openRepo()'),
     '<div class="msep"></div>',
     menuRow('导入 zip', '', 'closeMenu();doImport()'),
     menuRow('重扫', '', 'closeMenu();refresh()'),
@@ -946,7 +950,10 @@ function mgBadge(e){
 }
 
 function renderManage(){
-  const conf = DATA.settings || {extensionsEnabled: true, disabled: []};
+  const conf = DATA.settings || {
+    extensionsEnabled: true, disabled: [],
+    watchdogTimeout: 5, httpTimeout: 15, cardRefresh: 15,
+  };
   const list = [...(DATA.exts || [])];
   const size = e => (MANAGE.usage[e.id] || {}).total || 0;
 
@@ -993,8 +1000,7 @@ function renderManage(){
         ${conf.extensionsEnabled ? '已启用' : '已禁用'}</button>
     </div>
     <div class="mgtop">
-      <button class="primary" onclick="openNew()">新建扩展</button>
-      <button onclick="openWizard()">引导创建</button>
+      <button class="primary" onclick="openWizard()">创建扩展</button>
       <button onclick="openRepo()">扩展仓库</button>
       <span class="grow"></span>
       <button class="ghost" onclick="setSort('size')">按体积</button>
@@ -1003,6 +1009,29 @@ function renderManage(){
     </div>
     <div class="sh"><span>扩展</span><em>${list.length} 个 · 体积累计 ${fmt(list.reduce((a, e) => a + size(e), 0))}</em></div>
     ${rows}
+    <div class="sh"><span>内核参数</span><em>立即生效</em></div>
+    <div class="srow">
+      <div class="shd"><b>运行时调优</b><span>秒</span></div>
+      <div class="smeta">看门狗限制单次扩展调用；HTTP 为出站读取超时；卡片刷新控制桌面轮询。</div>
+      <div class="ksgrid">
+        <label>看门狗
+          <input class="knum" id="ksWatchdog" type="number" min="2" max="120"
+            value="${conf.watchdogTimeout || 5}">
+        </label>
+        <label>HTTP 读取
+          <input class="knum" id="ksHttp" type="number" min="5" max="300"
+            value="${conf.httpTimeout || 15}">
+        </label>
+        <label>卡片刷新
+          <input class="knum" id="ksCard" type="number" min="5" max="600"
+            value="${conf.cardRefresh || 15}">
+        </label>
+      </div>
+      <div class="sacts">
+        <button onclick="saveKernelSettings(this)">保存内核参数</button>
+      </div>
+      <div class="snote">看门狗只影响后续调用，运行中的调用保持原时限。</div>
+    </div>
     <div class="sh"><span>备份与恢复</span><em>整份替换</em></div>
     <div class="srow bkbox">
       <div class="shd"><b>全量备份</b><span>迁移 / 换机</span></div>
@@ -1045,6 +1074,24 @@ async function setGlobal(on, btn){
     renderManage();
     toast(on ? '扩展已启用' : '扩展已全部禁用，桌面只保留内核入口', 2600);
   }catch(e){ toast('切换失败：' + e.message, 3200); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function saveKernelSettings(btn){
+  const payload = {
+    watchdogTimeout: Number($('#ksWatchdog').value),
+    httpTimeout: Number($('#ksHttp').value),
+    cardRefresh: Number($('#ksCard').value),
+  };
+  btn && (btn.disabled = true);
+  try{
+    const d = await post('/api/settings', payload);
+    DATA = {...DATA, ...d};
+    render();
+    renderManage();
+    if(window.__applyKernelSettings) window.__applyKernelSettings(d.settings);
+    toast('内核参数已保存，后续调用生效');
+  }catch(e){ toast('保存失败：' + e.message, 3400); }
   finally{ btn && (btn.disabled = false); }
 }
 
@@ -1114,32 +1161,7 @@ window.__webCacheCleared = function(d){
   if($('#manage').classList.contains('on')) manageLoad();
 };
 
-function openNew(){
-  $('#newExt').classList.add('on');
-  $('#newId').value = '';
-  $('#newName').value = '';
-  $('#newMsg').textContent = 'id 使用小写字母、数字、连字符；创建后可继续编辑代码。';
-  setTimeout(() => $('#newId').focus(), 120);
-}
-function closeNew(){ $('#newExt').classList.remove('on'); }
-
-async function createExt(btn){
-  const id = $('#newId').value.trim();
-  const name = $('#newName').value.trim();
-  btn && (btn.disabled = true);
-  try{
-    const d = await post('/api/exts/create', {id, name});
-    if(!d.ok){ $('#newMsg').textContent = d.error || '创建失败'; return; }
-    DATA = {...DATA, ...d};
-    render();
-    closeNew();
-    toast(d.message || '已创建');
-    await manageLoad();
-  }catch(e){ $('#newMsg').textContent = '创建失败：' + e.message; }
-  finally{ btn && (btn.disabled = false); }
-}
-
-// ---------------------------------------------------------------- 引导创建
+// ---------------------------------------------------------------- 创建扩展
 
 const WZ_PERMS = [
   ['net', '联网', 'ctx.http 访问网络'],
@@ -2003,7 +2025,16 @@ addEventListener('pageshow', e => { if(e.persisted) load(); });
 document.addEventListener('visibilitychange', () => { if(!document.hidden) load(); });
 
 // 卡片自己会变（计数器涨了），但桌面不知道，隔一会儿问一次
-setInterval(refreshCards, 15000);
+let CARD_REFRESH_TIMER = null;
+function applyCardRefresh(seconds){
+  const sec = Math.max(5, Number(seconds) || 15);
+  if(CARD_REFRESH_TIMER) clearInterval(CARD_REFRESH_TIMER);
+  CARD_REFRESH_TIMER = setInterval(refreshCards, sec * 1000);
+}
+applyCardRefresh((DATA.settings || {}).cardRefresh || 15);
+window.__applyKernelSettings = function(s){
+  if(s && s.cardRefresh) applyCardRefresh(s.cardRefresh);
+};
 """
 
 
@@ -2084,28 +2115,10 @@ _HEAD = """<!doctype html>
   </div>
 </div>
 
-<div class="sheet" id="newExt" onclick="if(event.target===this)closeNew()">
-  <div class="panel">
-    <div class="ph">
-      <b>新建扩展</b>
-      <button class="ghost" onclick="closeNew()">关闭</button>
-    </div>
-    <div class="sbody">
-      <label class="flabel" for="newId">id（目录名，也用于深链）</label>
-      <input class="field" id="newId" autocapitalize="off" autocorrect="off"
-        spellcheck="false" placeholder="例如 weather">
-      <label class="flabel" for="newName">名称</label>
-      <input class="field" id="newName" placeholder="例如 天气">
-      <div class="snote" id="newMsg" style="margin-bottom:14px"></div>
-      <button class="primary" style="width:100%" onclick="createExt(this)">创建</button>
-    </div>
-  </div>
-</div>
-
 <div class="sheet" id="wizard" onclick="if(event.target===this)closeWizard()">
   <div class="panel" style="height:88vh">
     <div class="ph">
-      <b>引导创建</b>
+      <b>创建扩展</b>
       <span class="wstep" id="wzStep"></span>
       <button class="ghost" onclick="closeWizard()">关闭</button>
     </div>

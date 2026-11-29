@@ -19,6 +19,19 @@ except ImportError:  # urllib3 2.x 调整了路径
 
 DEFAULT_UA = "Potential/0.3 (Android; +python-requests)"
 DEFAULT_TIMEOUT = (5, 15)  # (连接, 读取)
+
+
+def _default_timeout():
+    """读取用户设置；settings 还没 init 时退回内置默认值。"""
+    try:
+        from . import settings
+
+        if settings.ready():
+            read = int(settings.get().get("httpTimeout", DEFAULT_TIMEOUT[1]))
+            return (min(DEFAULT_TIMEOUT[0], read), read)
+    except (ImportError, TypeError, ValueError):
+        pass
+    return DEFAULT_TIMEOUT
 RETRIES = 2
 
 
@@ -68,7 +81,9 @@ class HttpClient:
     def request(self, method: str, url: str, **kwargs) -> Resp:
         headers = dict(kwargs.pop("headers", None) or {})
         headers.setdefault("User-Agent", self.ua)
-        timeout = kwargs.pop("timeout", DEFAULT_TIMEOUT)
+        timeout = kwargs.pop("timeout", None)
+        if timeout is None:
+            timeout = _default_timeout()
 
         if not url.lower().startswith(("http://", "https://")):
             raise ValueError(f"只支持 http/https：{url}")

@@ -144,6 +144,18 @@ def _api(method, parts, qs, body, headers) -> Response:
                 if not isinstance(value, bool):
                     return error(400, "extensionsEnabled 必须是布尔值")
                 _set_global(k, value)
+            tunables = {
+                key: body_json[key]
+                for key in settings.TUNABLES
+                if key in body_json
+            }
+            if tunables:
+                try:
+                    settings.set_tunables(tunables)
+                except ValueError as e:
+                    return error(400, str(e))
+                if "watchdogTimeout" in tunables:
+                    watchdog.get().set_timeout(settings.get()["watchdogTimeout"])
             return json_response(_ext_payload(k))
         return error(405, "只支持 GET / POST")
 
@@ -275,7 +287,7 @@ def _api(method, parts, qs, body, headers) -> Response:
         k.scan()
         return json_response(_ext_payload(k))
 
-    # /api/exts/create  新建扩展（必须排在 /api/exts/<id> 前面）
+    # /api/exts/create  创建扩展（必须排在 /api/exts/<id> 前面）
     if parts == ["exts", "create"] and method == "POST":
         from . import importer
 
@@ -456,6 +468,9 @@ def _ext_payload(k) -> dict:
         "extensionsEnabled": True,
         "disabled": [],
         "pausedRunning": [],
+        "watchdogTimeout": 5,
+        "cardRefresh": 15,
+        "httpTimeout": 15,
     }
     disabled = set(conf["disabled"])
     for e in exts:

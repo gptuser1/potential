@@ -387,7 +387,7 @@ pre{{background:#151A20;border:1px solid #252C35;border-radius:12px;
   white-space:pre-wrap;word-break:break-word}}
 </style></head><body>
 <h1>{name}</h1>
-<p>这个页面是「新建扩展」生成的模板。</p>
+<p>这个页面是「创建扩展」生成的模板。</p>
 <pre id="out">正在访问扩展 API…</pre>
 <script>
 fetch('api/info').then(r => r.json()).then(d =>
@@ -468,7 +468,7 @@ def create_ext(
     with_web: bool = True,
     card: bool = False,
 ) -> dict:
-    """创建扩展。默认按模板生成；引导创建时会传入代码与页面。
+    """创建扩展。默认按模板生成；创建向导会传入代码与页面。
 
     先做完全部校验再落盘，避免留下一个「建了一半」的目录。
     """

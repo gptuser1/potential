@@ -26,6 +26,7 @@ from pathlib import Path
 from . import desktop, importer, settings
 from . import manifest as mf
 from . import store as store_mod
+from . import watchdog
 
 BACKUP_VERSION = 1
 MAX_RESTORE_BYTES = 32 * 1024 * 1024
@@ -213,6 +214,7 @@ def restore_from_bytes(kernel, filename: str, data: bytes) -> dict:
 
         store_mod.init(Path(kernel.data_dir) / "store.db", kernel.log)
         settings.init(kernel.data_dir, kernel.log)
+        watchdog.get().set_timeout(settings.get()["watchdogTimeout"])
         desktop.init(kernel.data_dir, kernel.log)
 
         kernel.scan()
