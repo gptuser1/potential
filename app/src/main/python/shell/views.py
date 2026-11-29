@@ -1447,7 +1447,8 @@ async function openRepo(){
       throw new Error((RP.state && RP.state.error) || '仓库状态不完整，请重试');
     }
     repoRender();
-    if(!RP.state.cache.ready) repoRefresh(null, true);
+    const age = Math.floor(Date.now() / 1000) - (RP.state.cache.at || 0);
+    if(!RP.state.cache.ready || age > 60) repoRefresh(null, true);
   }catch(e){
     $('#repoBody').innerHTML =
       `<div class="snote">读取失败：${esc(e.message)}</div>`;
@@ -1455,6 +1456,20 @@ async function openRepo(){
 }
 
 function closeRepo(){ $('#repo').classList.remove('on'); }
+
+function repoSourceValue(st){
+  const cfg = st.config || {};
+  if(cfg.source === 'mirror'){
+    return (st.mirrors || []).includes(cfg.mirror) ? cfg.mirror : 'custom';
+  }
+  return cfg.source || 'auto';
+}
+
+function repoSourceOptions(st, current){
+  return (st.sources || []).map(x =>
+    `<option value="${esc(x.value)}"${x.value === current ? ' selected' : ''}>${esc(x.name)}</option>`
+  ).join('');
+}
 
 function repoRender(){
   if(!RP.state) return;
@@ -1471,15 +1486,17 @@ function repoRender(){
     : '';
   const installed = {};
   (DATA.exts || []).forEach(e => { installed[e.id] = e; });
-  const mirrors = [
-    ...(st.jsdelivr || []).map(h => 'jsDelivr ' + h),
-    ...(st.mirrors || []).map(m => m.replace('https://', '').replace(/\\/$/, '')),
-  ].join(' · ');
+  const sourceValue = repoSourceValue(st);
+  const srcHost = st.cache.source
+    ? st.cache.source.replace(/^https?:\\/\\//, '').split('/')[0]
+    : '';
 
   let html = `
     <div class="flabel">仓库地址</div>
     <input class="field" id="rpUrl" spellcheck="false" autocapitalize="off"
       value="${esc(cfg.url)}" placeholder="https://github.com/user/repo">
+    <div class="flabel">更新线路</div>
+    <select class="field" id="rpSource">${repoSourceOptions(st, sourceValue)}</select>
     <div class="rp2">
       <div>
         <div class="flabel">分支</div>
@@ -1489,11 +1506,11 @@ function repoRender(){
       <div>
         <div class="flabel">自定义镜像</div>
         <input class="field" id="rpMirror" spellcheck="false" autocapitalize="off"
-          value="${esc(cfg.mirror)}" placeholder="留空使用内置镜像">
+          value="${esc(cfg.mirror)}" placeholder="选择「自定义镜像」时填写">
       </div>
     </div>
     <div class="snote">
-      自定义镜像支持前缀或含 {url} 的模板；留空时依次尝试：${esc(mirrors)}，最后直连。
+      自动：直连 GitHub → jsDelivr → 内置镜像；自定义镜像需在左侧选择「自定义镜像」。镜像可能有缓存延迟。
     </div>
     <div class="sacts" style="margin:12px 0 10px">
       <button onclick="repoSave(this)">保存并刷新</button>
@@ -1501,7 +1518,7 @@ function repoRender(){
     </div>
     <div class="snote" id="rpMsg">
       ${st.cache.ready
-        ? `更新于 ${esc(when)} · ${idx.extensions.length} 个扩展`
+        ? `更新于 ${esc(when)} · ${idx.extensions.length} 个扩展${srcHost ? ' · ' + esc(srcHost) : ''}`
         : '暂无清单，正在获取…'}
     </div>
     <div class="rpwarn" style="margin-top:12px">
@@ -1541,12 +1558,21 @@ function repoRender(){
 async function repoSave(btn){
   const url = $('#rpUrl').value.trim();
   const branch = $('#rpBranch').value.trim();
-  const mirror = $('#rpMirror').value.trim();
+  const selected = $('#rpSource').value;
+  let source = selected;
+  let mirror = '';
+  if(selected === 'custom' || selected === 'mirror'){
+    source = 'mirror';
+    mirror = $('#rpMirror').value.trim();
+    if(!mirror){ toast('请填写自定义镜像地址', 3000); return; }
+  }else if(selected.startsWith('https://')){
+    source = selected;
+  }
   btn.disabled = true;
   const msg = $('#rpMsg');
   if(msg) msg.textContent = '保存中…';
   try{
-    RP.state = await post('/api/repo/config', {url, branch, mirror});
+    RP.state = await post('/api/repo/config', {url, branch, source, mirror});
     if(!RP.state || !RP.state.ok || !RP.state.config){
       throw new Error((RP.state && RP.state.error) || '保存失败');
     }
@@ -1576,7 +1602,7 @@ async function repoRefresh(btn, quiet){
       RP.state = {
         ...RP.state,
         config: d.config,
-        cache: {ready: true, at: d.at, index: d.index},
+        cache: {ready: true, at: d.at, source: d.source || '', index: d.index},
       };
     }else{
       RP.state = await api('/api/repo');

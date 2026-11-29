@@ -175,7 +175,7 @@ def call(method, path, body=None):
 
 
 def reqs(path):
-    return [x for x in REQUESTS if x == path]
+    return [x for x in REQUESTS if x.split("?", 1)[0] == path]
 
 
 print("\n[1] 配置与镜像候选")
@@ -192,21 +192,44 @@ eq("仓库状态 200", status, 200)
 eq("仓库状态默认源", d["defaultRepo"], "https://github.com/gptuser1/potential-extensions")
 check("内置镜像 >= 4", len(d["mirrors"]) >= 4, d["mirrors"])
 
+eq(
+    "仓库状态默认线路",
+    d["defaultSource"],
+    "auto",
+)
+check("内置线路可选", any(x["value"] == "custom" for x in d["sources"]), d["sources"])
+
 repo.set_config(url="https://github.com/gptuser1/potential-extensions")
 raw = "https://raw.githubusercontent.com/gptuser1/potential-extensions/main/x.py"
 cands = repo._candidates(raw)
+eq("GitHub 首个候选", cands[0], raw)
 eq(
-    "GitHub 首个候选",
-    cands[0],
-    "https://cdn.jsdelivr.net/gh/gptuser1/potential-extensions@main/x.py",
+    "GitHub 末个候选",
+    cands[-1],
+    "https://ghproxy.net/" + raw,
 )
-eq("GitHub 末个候选", cands[-1], raw)
 check("GitHub 候选含镜像与直连", len(cands) >= 8, len(cands))
 
 repo.set_config(mirror="https://my.proxy/{url}")
 eq("自定义模板镜像", repo._candidates(raw)[0], "https://my.proxy/" + raw)
 repo.set_config(mirror="https://my.proxy")
 eq("自定义前缀镜像", repo._candidates(raw)[0], "https://my.proxy/" + raw)
+
+repo.set_config(source="direct", mirror="")
+eq("直连线路", repo._candidates(raw), [raw])
+repo.set_config(source="jsdelivr", mirror="")
+check(
+    "jsDelivr 线路",
+    all("cdn.jsdelivr.net" in u or "fastly.jsdelivr.net" in u or "gcore.jsdelivr.net" in u
+        for u in repo._candidates(raw)),
+    repo._candidates(raw),
+)
+repo.set_config(source="mirror", mirror="https://my.proxy/{url}")
+eq("指定镜像线路", repo._candidates(raw), ["https://my.proxy/" + raw])
+repo.set_config(source="https://my.proxy/", mirror="")
+eq("内置镜像可直接选", repo.get_config()["mirror"], "https://my.proxy/")
+eq("内置镜像线路", repo.get_config()["source"], "mirror")
+repo.set_config(source="auto", mirror="")
 
 for bad in (
     {"url": "http://example.com/x"},

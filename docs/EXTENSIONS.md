@@ -1020,14 +1020,16 @@ GitHub 仓库的文件地址是：
 https://raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>
 ```
 
-若设置了自定义镜像会先尝试；内置源优先 jsDelivr（cdn / fastly / gcore），
-再依次 ghfast.top、ghproxy.cn、gh-proxy.com、gh-proxy.org、ghproxy.net，最后直连。
+「自动」会先直连，再尝试 jsDelivr（cdn / fastly / gcore），
+然后依次 ghfast.top、ghproxy.cn、gh-proxy.com、gh-proxy.org、ghproxy.net。
+也可以在「扩展仓库」面板里直接指定线路：自动 / 直连 GitHub / jsDelivr / 某个内置镜像。
+镜像可能有缓存延迟；确认要最新清单时选「直连 GitHub」或稍后重试。
 自定义镜像可以是：
 
 - 前缀：`https://ghproxy.net/`，最终地址是「前缀 + 原始 URL」；
 - 模板：`https://example.com/?url={url}`，`{url}` 会被替换成原始 URL。
 
-仓库地址、分支和镜像在「扩展仓库」面板里配置，保存在 App 私有目录，重启后仍在。
+仓库地址、分支、更新线路和镜像在「扩展仓库」面板里配置，保存在 App 私有目录，重启后仍在。
 非 GitHub 地址按普通静态目录处理：`<仓库地址>/index.json` 与 `<仓库地址>/<path>/<file>`。
 
 ### 12.4 安全提醒

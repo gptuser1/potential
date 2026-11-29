@@ -154,14 +154,14 @@
 - **仓库约定**：默认 `https://github.com/gptuser1/potential-extensions`，根目录 `index.json`
   描述每个扩展的 `id / version / path / files`，扩展源码按目录存放。App 只下载选中扩展
   在 `files` 里列出的文件，不拉整仓。
-- **镜像回退**：GitHub 仓库优先尝试 jsDelivr（cdn / fastly / gcore），再依次尝试
-  ghfast.top、ghproxy.cn、gh-proxy.com、gh-proxy.org、ghproxy.net，最后直连
-  `raw.githubusercontent.com`；自定义镜像支持前缀或含 `{url}` 的模板；成功的源会在
-  当前进程内优先复用。
+- **更新线路**：GitHub 仓库可选自动 / 直连 / jsDelivr / 指定镜像。自动模式先直连
+  `raw.githubusercontent.com`，失败后回退 jsDelivr（cdn / fastly / gcore）与
+  ghfast.top、ghproxy.cn、gh-proxy.com、gh-proxy.org、ghproxy.net；自定义镜像支持前缀
+  或含 `{url}` 的模板。显式选择的线路不静默换源，成功的源会在当前进程内复用。
 - **安装**：下载内容在内存里组装成 zip，复用 B6 的导入管线，自动获得清单校验、备份、
   数据保留与失败回滚。更新版本不会清掉扩展数据。
-- **配置与缓存**：仓库地址 / 分支 / 镜像写入 `files/repo.json`；最近一次成功清单写入
-  `files/repo-cache.json`，断网打开仍可查看，重启后仍在。
+- **配置与缓存**：仓库地址 / 分支 / 线路 / 镜像写入 `files/repo.json`；最近一次成功清单与
+  实际来源写入 `files/repo-cache.json`，断网打开仍可查看，重启后仍在。
 - **UI**：管理页与主菜单新增「扩展仓库」；显示仓库配置、内置镜像、上次更新时间、可用扩展
   与已装版本，按版本显示「获取 / 更新 / 重新获取」，安装两段确认并提示代码在本机执行。
 - **安全**：仅允许 https（本机调试地址除外）；拒绝路径穿越、非法 id、manifest id 不一致；
@@ -181,12 +181,12 @@
 | B5 | 56 项 | 布局持久化、图标解析与负向用例、卡片范围、深链回退、删除扩展清位置 | 通过 |
 | B6 | 121 项 | 设置持久化、总开关快照恢复、禁用拦截、新建模板、引导创建、编辑器备份回滚、编辑页面、备份内容与整份恢复、zip slip | 待真机 |
 | B7 | 72 项 | 看门狗 504 / stopped / 不自动重载、总线与定时任务存活、no-store 覆盖、`app_webview` 体积与 200 MB 阈值、Kotlin 接线静态检查 | 待真机 |
-| 仓库 | 48 项 | 配置持久化、镜像候选与非法配置、清单缓存、越界项跳过、按需下载、更新保留数据、缺文件失败不落盘、API 错误码 | 待真机 |
-| **合计** | **449 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` / `test_repo.py` | |
+| 仓库 | 55 项 | 配置持久化、线路选择、镜像候选与非法配置、清单缓存、越界项跳过、按需下载、更新保留数据、缺文件失败不落盘、API 错误码 | 待真机 |
+| **合计** | **456 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` / `test_repo.py` | |
 
 补充验证：
 
-- GitHub Actions（`.github/workflows/release.yml`）上同一套 449 项测试通过，APK 发布到
+- GitHub Actions（`.github/workflows/release.yml`）上同一套 456 项测试通过，APK 发布到
   `ci-latest` Release；构建后断言签名指纹与 `ci/debug.keystore` 一致。
 - 从 APK 解出 `.pyc`，用 CPython 3.10.9 复跑同一套测试，结果一致（确认打包内容与源码一致）。
 - Chromium 实测长按菜单、拖动排序、移除后恢复、跨扩展跳转，控制台无 JS 报错。

@@ -209,6 +209,7 @@ def _api(method, parts, qs, body, headers) -> Response:
                         url=body_json.get("url"),
                         branch=body_json.get("branch"),
                         mirror=body_json.get("mirror"),
+                        source=body_json.get("source"),
                     )
                 )
 

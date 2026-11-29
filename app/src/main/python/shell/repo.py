@@ -7,8 +7,13 @@
     <path>/main.py
     <path>/web/...
 
-只下载清单里点名的扩展、点名的文件，不拉整仓。GitHub 仓库优先走镜像，
-镜像失败再直连 raw.githubusercontent.com；非 GitHub 地址按普通静态目录处理。
+只下载清单里点名的扩展、点名的文件，不拉整仓。
+
+GitHub 仓库支持手动选择线路：
+  auto      直连 → jsDelivr → 内置镜像
+  direct    只走 raw.githubusercontent.com
+  jsdelivr  只走 jsDelivr
+  mirror    只走配置的镜像
 """
 
 import json
@@ -27,6 +32,7 @@ from . import importer, manifest as mf
 
 DEFAULT_REPO = "https://github.com/gptuser1/potential-extensions"
 DEFAULT_BRANCH = "main"
+DEFAULT_SOURCE = "auto"
 INDEX_NAME = "index.json"
 MAX_INDEX = 2 * 1024 * 1024
 MAX_FILE = 16 * 1024 * 1024
@@ -57,11 +63,15 @@ _op_lock = threading.RLock()
 _path = None
 _cache_path = None
 _log = None
-_cfg = {"url": DEFAULT_REPO, "branch": DEFAULT_BRANCH, "mirror": ""}
+_cfg = {"url": DEFAULT_REPO, "branch": DEFAULT_BRANCH, "mirror": "", "source": DEFAULT_SOURCE}
 _cache = None
 _active = None
 _session = requests.Session()
-_session.headers.update({"User-Agent": UA})
+_session.headers.update({
+    "User-Agent": UA,
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+})
 
 
 class RepoError(Exception):
@@ -94,21 +104,33 @@ def init(data_dir, log=None) -> dict:
 def _load():
     global _cfg
     raw = _read_json(_path)
-    cfg = {"url": DEFAULT_REPO, "branch": DEFAULT_BRANCH, "mirror": ""}
+    cfg = {
+        "url": DEFAULT_REPO,
+        "branch": DEFAULT_BRANCH,
+        "mirror": "",
+        "source": DEFAULT_SOURCE,
+    }
     if isinstance(raw, dict):
         try:
             url = _clean_repo(str(raw.get("url") or ""), fallback="")
             branch = _clean_branch(str(raw.get("branch") or ""), fallback="")
             mirror = _clean_mirror(str(raw.get("mirror") or ""), fallback="")
+            source = _clean_source(str(raw.get("source") or ""), fallback=DEFAULT_SOURCE)
+            if not raw.get("source") and mirror:
+                # 旧配置只有自定义镜像时，继续把它当作显式线路
+                source = "mirror"
         except RepoError:
             url = branch = ""
             mirror = None
+            source = DEFAULT_SOURCE
         if url:
             cfg["url"] = url
         if branch:
             cfg["branch"] = branch
         if mirror is not None:
             cfg["mirror"] = mirror
+        if source:
+            cfg["source"] = source
     _cfg = cfg
 
 
@@ -126,6 +148,7 @@ def _load_cache():
         "repo": str(raw.get("repo") or ""),
         "branch": str(raw.get("branch") or ""),
         "at": int(raw.get("at") or 0),
+        "source": str(raw.get("source") or ""),
         "index": index,
     }
 
@@ -179,9 +202,31 @@ def _clean_mirror(value, fallback=""):
     return s
 
 
+def _clean_source(value, fallback=DEFAULT_SOURCE):
+    s = (value or "").strip()
+    if not s:
+        return fallback
+    if s not in ("auto", "direct", "jsdelivr", "mirror"):
+        raise RepoError("更新线路不合法", 400)
+    return s
+
+
 def get_config() -> dict:
     with _lock:
         return dict(_cfg)
+
+
+def _source_options() -> list:
+    out = [
+        {"value": "auto", "name": "自动（直连优先）"},
+        {"value": "direct", "name": "直连 GitHub"},
+        {"value": "jsdelivr", "name": "jsDelivr"},
+    ]
+    for m in MIRRORS:
+        host = urlparse(m).hostname or m
+        out.append({"value": m, "name": host})
+    out.append({"value": "custom", "name": "自定义镜像"})
+    return out
 
 
 def state() -> dict:
@@ -198,17 +243,20 @@ def state() -> dict:
             "config": cfg,
             "defaultRepo": DEFAULT_REPO,
             "defaultBranch": DEFAULT_BRANCH,
+            "defaultSource": DEFAULT_SOURCE,
+            "sources": _source_options(),
             "mirrors": list(MIRRORS),
             "jsdelivr": list(JSDELIVR),
             "cache": {
                 "ready": bool(cache and fresh),
                 "at": cache["at"] if cache else 0,
+                "source": cache.get("source", "") if cache and fresh else "",
                 "index": cache["index"] if cache and fresh else None,
             },
         }
 
 
-def set_config(url=None, branch=None, mirror=None) -> dict:
+def set_config(url=None, branch=None, mirror=None, source=None) -> dict:
     global _cfg, _cache, _active
     with _lock:
         cfg = dict(_cfg)
@@ -218,7 +266,24 @@ def set_config(url=None, branch=None, mirror=None) -> dict:
             cfg["branch"] = _clean_branch(str(branch))
         if mirror is not None:
             cfg["mirror"] = _clean_mirror(str(mirror))
-        changed = cfg["url"] != _cfg["url"] or cfg["branch"] != _cfg["branch"]
+            if source is None:
+                # 兼容旧客户端：只改镜像时自动切到 mirror
+                cfg["source"] = "mirror" if cfg["mirror"] else "auto"
+        if source is not None:
+            value = str(source).strip()
+            if value.startswith("https://"):
+                cfg["source"] = "mirror"
+                cfg["mirror"] = _clean_mirror(value)
+            else:
+                cfg["source"] = _clean_source(value)
+        if cfg["source"] == "mirror" and not cfg["mirror"]:
+            cfg["source"] = "auto"
+        changed = (
+            cfg["url"] != _cfg["url"]
+            or cfg["branch"] != _cfg["branch"]
+            or cfg["mirror"] != _cfg["mirror"]
+            or cfg["source"] != _cfg["source"]
+        )
         _cfg = cfg
         _persist()
         if changed:
@@ -309,24 +374,30 @@ def _jsdelivr_urls(raw: str) -> list:
     ]
 
 
-def _candidates(raw: str) -> list:
+def _candidates(raw: str, use_active=True) -> list:
     cfg = get_config()
     if not _github_parts(cfg["url"]):
         return [raw]
 
-    out = []
-    if cfg["mirror"]:
-        out.append(_apply_mirror(cfg["mirror"], raw))
-    # 内置源优先 jsDelivr，其次 gh 前缀镜像，最后直连。
-    out.extend(_jsdelivr_urls(raw))
-    out.extend(m + raw for m in MIRRORS)
-    out.append(raw)
+    js = _jsdelivr_urls(raw)
+    custom = [_apply_mirror(cfg["mirror"], raw)] if cfg["mirror"] else []
+    gh = [m + raw for m in MIRRORS]
+    source = cfg["source"]
+    if source == "direct":
+        out = [raw]
+    elif source == "jsdelivr":
+        out = js
+    elif source == "mirror":
+        out = custom or [raw]
+    else:
+        # 自动：直连 → jsDelivr → 内置镜像
+        out = [raw] + js + gh
 
     seen = []
     for u in out:
         if u not in seen:
             seen.append(u)
-    if _active:
+    if use_active and _active:
         kind, value = _active
         head = []
         if kind == "prefix":
@@ -351,11 +422,16 @@ def _remember(used: str, raw: str) -> None:
         _active = ("base", used[: -len(rel)])
 
 
-def _fetch(raw: str, limit: int, timeout) -> tuple:
+def _bust(url: str) -> str:
+    return url + ("&" if "?" in url else "?") + "_=" + str(int(time.time() * 1000))
+
+
+def _fetch(raw: str, limit: int, timeout, bust=False, use_active=True) -> tuple:
     errors = []
-    for url in _candidates(raw):
+    for url in _candidates(raw, use_active=use_active):
+        target = _bust(url) if bust else url
         try:
-            data = _download(url, limit, timeout)
+            data = _download(target, limit, timeout)
             _remember(url, raw)
             return data, url
         except RepoError as e:
@@ -411,7 +487,7 @@ def refresh() -> dict:
 
 def _refresh_locked() -> dict:
     raw = _url_for(INDEX_NAME)
-    data, used = _fetch(raw, MAX_INDEX, INDEX_TIMEOUT)
+    data, used = _fetch(raw, MAX_INDEX, INDEX_TIMEOUT, bust=True, use_active=False)
     try:
         parsed = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
@@ -424,6 +500,7 @@ def _refresh_locked() -> dict:
         "repo": cfg["url"],
         "branch": cfg["branch"],
         "at": int(time.time()),
+        "source": used,
         "index": index,
     }
     _persist_cache()

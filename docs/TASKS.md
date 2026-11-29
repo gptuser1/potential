@@ -321,7 +321,7 @@
 | T8.4 | **首次启动引导**：空桌面时提示"导入 / 新建扩展" | T6.5 | 不迷茫 | 你：清空后知道点哪 | FR-1.1 |
 | T8.5 | **远端扩展仓库**：默认 `gptuser1/potential-extensions`，根 `index.json`，按扩展 / 按文件下载；GitHub 走内置镜像回退，支持自定义前缀与 `{url}` 模板；配置与清单缓存落盘 | T6.5 / B6 | 不用传 zip | 你：刷新清单 → 获取 remote-demo | FR-13 |
 
-> T8.5 已提前落地：`shell/repo.py` + `/api/repo/*` + 管理页「扩展仓库」+ `tests/test_repo.py`（48 项）。
+> T8.5 已提前落地：`shell/repo.py` + `/api/repo/*` + 管理页「扩展仓库」+ `tests/test_repo.py`（55 项）。
 > 默认仓库已发布 `index.json` 与 `remote-demo`，可直接在 App 里刷新并获取。
 
 ---
