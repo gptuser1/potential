@@ -1,0 +1,145 @@
+"""内核设置：扩展总开关与单扩展禁用列表。
+
+只放「影响内核行为」的开关，不放扩展自己的配置。写进 files/settings.json：
+
+    {"extensionsEnabled": true, "disabled": ["lab"], "pausedRunning": []}
+
+pausedRunning 不是用户设置，是总开关关闭前正在运行的集合。关闭时内核会
+把所有扩展下线，重新打开时按这份快照恢复；否则 state.json 被清空，用户
+再打开总开关会发现「什么都没了」。
+"""
+
+import json
+import os
+import threading
+from pathlib import Path
+
+_lock = threading.RLock()
+_path = None
+_data = None
+_log = None
+
+
+def init(data_dir, log=None) -> dict:
+    global _path, _log
+    base = Path(data_dir)
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    _path = base / "settings.json"
+    _log = log
+    _load()
+    if log is not None:
+        log.info(
+            f"设置：扩展{'启用' if _data['extensionsEnabled'] else '已全局禁用'}"
+            f"，单独禁用 {len(_data['disabled'])} 个"
+        )
+    return get()
+
+
+def _load() -> None:
+    global _data
+    raw = None
+    if _path is not None and _path.is_file():
+        try:
+            raw = json.loads(_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = None
+    if not isinstance(raw, dict):
+        raw = {}
+    _data = {
+        "extensionsEnabled": raw.get("extensionsEnabled") is not False,
+        "disabled": _ids(raw.get("disabled")),
+        "pausedRunning": _ids(raw.get("pausedRunning")),
+    }
+
+
+def _ids(v) -> list:
+    if not isinstance(v, list):
+        return []
+    out = []
+    for x in v:
+        if isinstance(x, str) and x and x not in out:
+            out.append(x)
+    return out
+
+
+def get() -> dict:
+    """返回副本。调用方改返回值不会影响内核状态。"""
+    with _lock:
+        return {
+            "extensionsEnabled": _data["extensionsEnabled"],
+            "disabled": list(_data["disabled"]),
+            "pausedRunning": list(_data["pausedRunning"]),
+        }
+
+
+def enabled() -> bool:
+    with _lock:
+        return bool(_data["extensionsEnabled"])
+
+
+def is_ext_enabled(ext_id: str) -> bool:
+    with _lock:
+        return _data["extensionsEnabled"] and ext_id not in _data["disabled"]
+
+
+def set_global(value: bool, running=None) -> dict:
+    """切换总开关。
+
+    running 只在关闭时传：调用方先把正在运行的 id 列表拿进来，
+    等所有扩展都下线后再写进 pausedRunning。
+    """
+    with _lock:
+        _data["extensionsEnabled"] = bool(value)
+        if value:
+            _data["pausedRunning"] = []
+        elif running is not None:
+            _data["pausedRunning"] = _ids(running)
+        _persist()
+        return get()
+
+
+def set_ext_enabled(ext_id: str, value: bool) -> dict:
+    with _lock:
+        rest = [i for i in _data["disabled"] if i != ext_id]
+        _data["disabled"] = rest if value else _ids(rest + [ext_id])
+        if ext_id in _data["pausedRunning"] and not value:
+            _data["pausedRunning"] = [i for i in _data["pausedRunning"] if i != ext_id]
+        _persist()
+        return get()
+
+
+def take_paused_running() -> list:
+    """总开关重新打开时取走快照；取一次就清空，避免重复恢复。"""
+    with _lock:
+        ids = list(_data["pausedRunning"])
+        _data["pausedRunning"] = []
+        _persist()
+        return ids
+
+
+def _persist() -> None:
+    if _path is None:
+        return
+    payload = {
+        "extensionsEnabled": _data["extensionsEnabled"],
+        "disabled": _data["disabled"][:512],
+        "pausedRunning": _data["pausedRunning"][:512],
+    }
+    try:
+        tmp = _path.with_name("settings.json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _path)
+    except OSError:
+        pass
+
+
+def optional():
+    """给 loader 用：测试或早期启动时设置还没 init，不能因此崩掉。"""
+    return _data
+
+
+def ready() -> bool:
+    return _data is not None

@@ -129,6 +129,43 @@ def _api(method, parts, qs, body, headers) -> Response:
 
         return json_response({"ok": True, "jobs": sched.get().list()})
 
+    # /api/settings   全局开关与单扩展禁用
+    if parts == ["settings"]:
+        from . import settings
+
+        if method == "GET":
+            return json_response({"ok": True, "settings": settings.get()})
+        if method == "POST":
+            body_json = _body_json(body)
+            if not isinstance(body_json, dict):
+                return error(400, "请求体必须是对象")
+            if "extensionsEnabled" in body_json:
+                value = body_json["extensionsEnabled"]
+                if not isinstance(value, bool):
+                    return error(400, "extensionsEnabled 必须是布尔值")
+                _set_global(k, value)
+            return json_response(_ext_payload(k))
+        return error(405, "只支持 GET / POST")
+
+    # /api/backup   生成全量备份（返回落盘路径）
+    if parts == ["backup"] and method == "POST":
+        from . import backup
+
+        try:
+            return json_response(backup.create(k))
+        except backup.BackupError_ as e:
+            return json_response({"ok": False, "error": str(e)}, 400)
+
+    # /api/restore  用备份 zip 整份恢复
+    if parts == ["restore"] and method == "POST":
+        from . import backup
+
+        filename = (headers.get("X-Filename") if headers else None) or "backup.zip"
+        try:
+            return json_response(backup.restore_from_bytes(k, filename, body))
+        except backup.BackupError_ as e:
+            return json_response({"ok": False, "error": str(e)}, 400)
+
     # /api/storage
     if parts[:1] == ["storage"]:
         from . import storage
@@ -199,6 +236,21 @@ def _api(method, parts, qs, body, headers) -> Response:
         k.scan()
         return json_response(_ext_payload(k))
 
+    # /api/exts/create  新建扩展（必须排在 /api/exts/<id> 前面）
+    if parts == ["exts", "create"] and method == "POST":
+        from . import importer
+
+        body_json = _body_json(body)
+        if not isinstance(body_json, dict):
+            return error(400, "请求体必须是对象")
+        try:
+            res = importer.create_ext(
+                k, str(body_json.get("id") or ""), str(body_json.get("name") or "")
+            )
+        except importer.ImportError_ as e:
+            return json_response({"ok": False, "error": str(e)}, 400)
+        return json_response({**res, **_ext_payload(k)})
+
     # /api/exts/<id>/<action>
     if len(parts) == 3 and parts[0] == "exts":
         ext_id, action = parts[1], parts[2]
@@ -207,12 +259,74 @@ def _api(method, parts, qs, body, headers) -> Response:
             return error(404, f"没有扩展 {ext_id}")
 
         if action == "reload" and method == "POST":
+            if _ext_disabled(ext_id):
+                return error(409, f"{ext_id} 已被禁用，请先在管理页启用")
             k.reload(ext_id)
             return json_response({"ok": ext.state != STATE_INVALID, "ext": ext.to_dict()})
 
         if action == "load" and method == "POST":
+            if _ext_disabled(ext_id):
+                return error(409, f"{ext_id} 已被禁用，请先在管理页启用")
             k.load(ext_id)
             return json_response({"ok": True, "ext": ext.to_dict()})
+
+        if action == "enable" and method == "POST":
+            from . import settings
+
+            settings.set_ext_enabled(ext_id, True)
+            k.load(ext_id)
+            return json_response(_ext_payload(k))
+
+        if action == "disable" and method == "POST":
+            from . import settings
+
+            settings.set_ext_enabled(ext_id, False)
+            k.unload(ext_id)
+            return json_response(_ext_payload(k))
+
+        if action == "file" and method in ("GET", "POST"):
+            from . import importer
+
+            try:
+                if method == "GET":
+                    rel = (qs.get("path") or [""])[0]
+                    return json_response(importer.read_file(k, ext_id, rel))
+                body_json = _body_json(body)
+                if not isinstance(body_json, dict):
+                    return error(400, "请求体必须是对象")
+                return json_response(
+                    importer.write_file(
+                        k,
+                        ext_id,
+                        str(body_json.get("path") or ""),
+                        body_json.get("text"),
+                    )
+                )
+            except importer.ImportError_ as e:
+                return json_response({"ok": False, "error": str(e)}, 400)
+
+        if action == "backups" and method == "GET":
+            from . import importer
+
+            return json_response(
+                {
+                    "ok": True,
+                    "id": ext_id,
+                    "backups": importer.list_backups(k, ext_id),
+                }
+            )
+
+        if action == "restore" and method == "POST":
+            from . import importer
+
+            body_json = _body_json(body) or {}
+            try:
+                res = importer.restore_backup(
+                    k, ext_id, str(body_json.get("stamp") or "")
+                )
+            except importer.ImportError_ as e:
+                return json_response({"ok": False, "error": str(e)}, 400)
+            return json_response({**res, **_ext_payload(k)})
 
         if action == "unload" and method == "POST":
             k.unload(ext_id)
@@ -287,9 +401,19 @@ def _body_json(body):
 
 def _ext_payload(k) -> dict:
     """扩展列表 + 桌面布局。两者永远一起变，分两个请求只会让前端错位。"""
-    from . import desktop
+    from . import desktop, settings
 
     exts = k.list_exts()
+    conf = settings.get() if settings.ready() else {
+        "extensionsEnabled": True,
+        "disabled": [],
+        "pausedRunning": [],
+    }
+    disabled = set(conf["disabled"])
+    for e in exts:
+        # enabled 是「现在允许它跑」：全局关了就是全 false，但列表仍然返回，
+        # 管理页要能看到并操作它们。
+        e["enabled"] = bool(conf["extensionsEnabled"]) and e["id"] not in disabled
     order, hidden = desktop.layout([e["id"] for e in exts])
     return {
         "ok": True,
@@ -297,7 +421,40 @@ def _ext_payload(k) -> dict:
         "stats": k.stats(),
         "kernel": _ver(),
         "desktop": {"order": order, "hidden": hidden},
+        "settings": conf,
     }
+
+
+def _ext_disabled(ext_id: str) -> bool:
+    from . import settings
+
+    return settings.ready() and not settings.is_ext_enabled(ext_id)
+
+
+def _global_on() -> bool:
+    from . import settings
+
+    return not settings.ready() or settings.enabled()
+
+
+def _set_global(k, value: bool) -> None:
+    """总开关。关闭时先记住在跑谁，再全部下线；打开时按快照恢复。"""
+    from . import settings
+
+    if not value:
+        running = k.running_ids()
+        for ext_id in running:
+            k.unload(ext_id)
+        settings.set_global(False, running=running)
+        k.log.info(f"扩展总开关关闭，下线 {len(running)} 个")
+        return
+
+    paused = settings.get()["pausedRunning"]
+    settings.set_global(True)
+    for ext_id in paused:
+        if k.get(ext_id) is not None:
+            k.load(ext_id)
+    k.log.info(f"扩展总开关打开，恢复 {len(paused)} 个")
 
 
 def _cards(k) -> list:
@@ -312,7 +469,7 @@ def _cards(k) -> list:
     out = []
     for ext_id in order:
         ext = k.exts.get(ext_id)
-        if ext is None:
+        if ext is None or _ext_disabled(ext_id):
             continue
         m = ext.manifest or {}
         path = (m.get("desktop") or {}).get("card")
@@ -415,6 +572,19 @@ def _ext(method, parts, qs, body, headers) -> Response:
     k = kernel()
     ext_id = parts[0]
     rest = parts[1:]
+
+    known = k.get(ext_id)
+    if known is not None and _ext_disabled(ext_id):
+        return Response(
+            403,
+            views.disabled_page(
+                ext_id,
+                (known.manifest or {}).get("name", ext_id),
+                global_off=not _global_on(),
+            ),
+            "text/html; charset=utf-8",
+            NO_STORE,
+        )
 
     ext = k.ensure_loaded(ext_id)
     if ext is None:

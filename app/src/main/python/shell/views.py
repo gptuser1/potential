@@ -251,6 +251,67 @@ pre{
 .sacts button{padding:5px 11px;font-size:12.5px;border-radius:8px}
 .snote{color:#5C6773;font-size:11.5px;line-height:1.7;margin:6px 2px 0}
 .snote code{font-family:ui-monospace,Menlo,monospace;word-break:break-all;color:#6E7A87}
+
+/* ---------------------------------------------------------------- 管理 */
+.tile.off{opacity:.42;filter:saturate(.4)}
+.mgtop{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:10px}
+.mgtop .grow{flex:1}
+.mgtop button{padding:6px 11px;font-size:12.5px;border-radius:9px}
+.switch{
+  display:flex;align-items:center;gap:9px;background:var(--panel2);
+  border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:10px;
+}
+.switch .txt{flex:1;font-size:13px}
+.switch .txt small{display:block;color:var(--dim);font-size:11px;margin-top:2px}
+.switch button{min-width:58px;padding:6px 10px;font-size:12.5px}
+.switch button.on{background:rgba(61,220,132,.12);border-color:rgba(61,220,132,.35);color:#8FE9B8}
+.mgrow{
+  background:var(--panel2);border:1px solid var(--line);border-radius:12px;
+  padding:11px 12px;margin-bottom:8px;
+}
+.mgrow.dis{opacity:.62}
+.mghd{display:flex;align-items:baseline;gap:8px}
+.mghd b{font-size:14px;font-weight:600;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.mghd .badge{
+  font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);
+  color:var(--dim);white-space:nowrap;
+}
+.badge.ok{color:#8FE9B8;border-color:rgba(61,220,132,.3);background:rgba(61,220,132,.08)}
+.badge.bad{color:#FFA3A3;border-color:rgba(255,92,92,.3);background:rgba(255,92,92,.08)}
+.badge.warn{color:#FFD48A;border-color:rgba(255,176,32,.3);background:rgba(255,176,32,.08)}
+.mghd span{margin-left:auto;color:var(--dim);font-size:11.5px;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.mgmeta{color:var(--dim);font-size:11.5px;margin-top:3px;
+  font-variant-numeric:tabular-nums;word-break:break-word}
+.mgmeta code{font-family:ui-monospace,Menlo,monospace;color:#6E7A87}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.chips span{font-size:10.5px;color:#93A0AE;background:#12171D;
+  border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.chips span.none{color:#5C6773;background:transparent}
+.mgacts{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
+.mgacts button{padding:5px 10px;font-size:12px;border-radius:8px}
+.mgacts .danger{margin-left:auto}
+.bkbox{margin-top:8px}
+.edwrap{display:flex;flex-direction:column;flex:1;min-height:0}
+.edtabs{display:flex;gap:6px;padding:10px 16px 0;flex-wrap:wrap}
+.edtabs button{padding:5px 11px;font-size:12.5px;border-radius:8px}
+.edtabs button.on{background:rgba(76,141,255,.16);border-color:rgba(76,141,255,.45);
+  color:#9CC0FF}
+.editor{
+  flex:1;min-height:46vh;margin:10px 16px 0;padding:12px;
+  background:#0F1317;color:#D7E0EA;border:1px solid var(--line);border-radius:11px;
+  font:12px/1.65 ui-monospace,Menlo,Consolas,monospace;
+  -webkit-user-select:text;user-select:text;resize:vertical;
+}
+.edfoot{display:flex;align-items:center;gap:8px;padding:10px 16px
+  calc(16px + env(safe-area-inset-bottom));flex-wrap:wrap}
+.edfoot .msg{flex:1;min-width:120px;color:var(--dim);font-size:11.5px}
+.field{
+  width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+  background:#0F1317;color:var(--text);font:inherit;margin:4px 0 12px;
+}
+.flabel{font-size:12px;color:var(--dim);display:block}
 """
 
 
@@ -268,6 +329,7 @@ function rgba(hex, a){
 
 const STATE_TXT = {running:'已加载', idle:'未加载', error:'出错', invalid:'配置无效'};
 const DOT_CLS = {running:'ok', error:'bad', invalid:'warn'};
+const BADGE_CLS = {running:'ok', error:'bad', invalid:'warn'};
 
 let DATA = window.__BOOT__ || {exts: [], desktop: {order: [], hidden: []}};
 let EDITING = false;
@@ -323,7 +385,7 @@ function tile(e){
   const color = e.color || '#4C8DFF';
   const initial = (e.name || e.id).trim().slice(0, 1).toUpperCase();
   const dotCls = DOT_CLS[e.state] || '';
-  return `<button class="tile" data-id="${esc(e.id)}">
+  return `<button class="tile ${e.enabled ? '' : 'off'}" data-id="${esc(e.id)}">
     <div class="ti" style="background:${rgba(color,.14)};color:${color}">
       <span>${esc(initial)}</span>
       ${e.hasIcon ? `<i class="pic" style="background-image:url('/api/exts/${esc(e.id)}/icon')"></i>` : ''}
@@ -337,13 +399,26 @@ function tile(e){
 function render(){
   const list = ordered();
   const s = DATA.stats || {};
+  const conf = DATA.settings || {extensionsEnabled: true, disabled: []};
+  const offAll = conf.extensionsEnabled === false;
 
   $('#sub').innerHTML = [
     `内核 ${esc(DATA.kernel || '')}`,
-    `${s.total || 0} 个扩展`,
-    `${s.running || 0} 已加载`,
-    s.failed ? `${s.failed} 失败` : null,
+    offAll ? '扩展已全局禁用' : `${s.total || 0} 个扩展`,
+    offAll ? null : `${s.running || 0} 已加载`,
+    !offAll && s.failed ? `${s.failed} 失败` : null,
   ].filter(Boolean).map(x => `<span>${x}</span>`).join('');
+
+  if(offAll){
+    $('#desk').innerHTML = `<div class="empty">
+      <b>扩展已全部禁用</b>
+      内核仍在运行，扩展不会加载、也不会后台执行<br>
+      <button class="primary" style="margin-top:12px"
+        onclick="openManage()">去管理页重新启用</button>
+    </div>`;
+    $('#cards').innerHTML = '';
+    return;
+  }
 
   if(!list.length){
     $('#desk').innerHTML = `<div class="empty">
@@ -417,6 +492,8 @@ function onUp(e){
   if(p.fired) return;                 // 长按已经弹了菜单，这次不算点击
   const moved = Math.hypot(e.clientX - p.x, e.clientY - p.y);
   if(moved > 10) return;
+  const ext = DATA.exts.find(x => x.id === p.id);
+  if(ext && !ext.enabled){ toast('已禁用，长按图标可在菜单里启用', 2600); return; }
   openExt(p.id, '/');
 }
 
@@ -519,22 +596,30 @@ function openMenu(id){
   $('#menuTitle').textContent = e.name || e.id;
 
   const rows = [];
-  rows.push(menuRow('打开', e.hasWeb ? '' : '无界面', `closeMenu();openExt('${esc(id)}','/')`));
-
-  (e.shortcuts || []).forEach(s => {
-    rows.push(menuRow(s.name, '›', `closeMenu();openExt('${esc(id)}','${esc(s.path)}')`));
-  });
+  if(e.enabled){
+    rows.push(menuRow('打开', e.hasWeb ? '' : '无界面', `closeMenu();openExt('${esc(id)}','/')`));
+    (e.shortcuts || []).forEach(s => {
+      rows.push(menuRow(s.name, '›', `closeMenu();openExt('${esc(id)}','${esc(s.path)}')`));
+    });
+  }else{
+    rows.push(menuRow('启用扩展', '当前已禁用', `closeMenu();enableExt('${esc(id)}')`));
+  }
 
   rows.push('<div class="msep"></div>');
   rows.push(menuRow('置顶', '', `closeMenu();pin('${esc(id)}')`));
   rows.push(menuRow('从桌面移除', '', `closeMenu();hideExt('${esc(id)}')`));
+  rows.push(menuRow('编辑代码', 'main.py / 清单', `closeMenu();openEditor('${esc(id)}')`));
+  rows.push(menuRow('管理扩展', '启停 / 权限 / 体积', 'closeMenu();openManage()'));
 
   rows.push('<div class="msep"></div>');
-  if(e.state === 'running'){
-    rows.push(menuRow('停止运行', '退出内存', `closeMenu();stop_('${esc(id)}')`));
-    rows.push(menuRow('重载', e.loadMs ? `${e.loadMs}ms` : '', `closeMenu();reload_('${esc(id)}')`));
-  }else{
-    rows.push(menuRow('加载', STATE_TXT[e.state] || e.state, `closeMenu();load_('${esc(id)}')`));
+  if(e.enabled){
+    if(e.state === 'running'){
+      rows.push(menuRow('停止运行', '退出内存', `closeMenu();stop_('${esc(id)}')`));
+      rows.push(menuRow('重载', e.loadMs ? `${e.loadMs}ms` : '', `closeMenu();reload_('${esc(id)}')`));
+    }else{
+      rows.push(menuRow('加载', STATE_TXT[e.state] || e.state, `closeMenu();load_('${esc(id)}')`));
+    }
+    rows.push(menuRow('禁用扩展', '不再自动加载', `closeMenu();disableExt('${esc(id)}')`));
   }
   rows.push(menuRow('查看日志', '', `closeMenu();showLogs('${esc(id)}')`));
 
@@ -552,6 +637,9 @@ function closeMenu(){ $('#menu').classList.remove('on'); }
 function openMain(){
   const hidden = DATA.desktop.hidden || [];
   const rows = [
+    menuRow('管理扩展', '启停 / 权限 / 体积 / 备份', 'closeMenu();openManage()'),
+    menuRow('新建扩展', '生成模板', 'closeMenu();openNew()'),
+    '<div class="msep"></div>',
     menuRow('导入 zip', '', 'closeMenu();doImport()'),
     menuRow('重扫目录', '', 'closeMenu();refresh()'),
     '<div class="msep"></div>',
@@ -616,6 +704,11 @@ function openExt(id, path){
 
 async function refreshCards(){
   if(document.hidden) return;
+  if(!DATA.settings || DATA.settings.extensionsEnabled === false){
+    CARDS = [];
+    $('#cards').innerHTML = '';
+    return;
+  }
   try{
     const d = await api('/api/cards');
     const cards = (d.cards || []).filter(c => !(DATA.desktop.hidden || []).includes(c.id));
@@ -759,6 +852,321 @@ window.__importResult = async function(d){
     toast('导入失败：' + (d.error || '未知原因'), 3600);
   }
 };
+
+// ---------------------------------------------------------------- 管理页
+
+let MANAGE = {sort: 'size', usage: {}};
+
+function openManage(){
+  $('#manage').classList.add('on');
+  manageLoad();
+}
+function closeManage(){ $('#manage').classList.remove('on'); }
+
+async function manageLoad(btn){
+  btn && (btn.disabled = true);
+  const el = $('#manageBody');
+  if(!el.innerHTML.trim()) el.innerHTML = '<div class="snote">读取中…</div>';
+  try{
+    const [d, st] = await Promise.all([api('/api/exts'), api('/api/storage')]);
+    DATA = {...DATA, ...d};
+    const usage = {};
+    (st.exts || []).forEach(x => { usage[x.id] = x; });
+    MANAGE.usage = usage;
+    render();
+    renderManage();
+  }catch(e){
+    el.innerHTML = `<div class="snote">读取失败：${esc(e.message)}</div>`;
+  }finally{ btn && (btn.disabled = false); }
+}
+
+function setSort(kind){
+  MANAGE.sort = kind;
+  renderManage();
+}
+
+function mgBadge(e){
+  if(!e.enabled) return ['已禁用', 'warn'];
+  return [STATE_TXT[e.state] || e.state, BADGE_CLS[e.state] || ''];
+}
+
+function renderManage(){
+  const conf = DATA.settings || {extensionsEnabled: true, disabled: []};
+  const list = [...(DATA.exts || [])];
+  const size = e => (MANAGE.usage[e.id] || {}).total || 0;
+
+  if(MANAGE.sort === 'size') list.sort((a, b) => size(b) - size(a));
+  else if(MANAGE.sort === 'state') list.sort((a, b) =>
+    (a.enabled === b.enabled) ? (a.name || a.id).localeCompare(b.name || b.id)
+      : (a.enabled ? -1 : 1));
+  else list.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
+
+  const rows = list.length ? list.map(e => {
+    const [badge, bcls] = mgBadge(e);
+    const perms = e.permissions || [];
+    const chips = perms.length
+      ? perms.map(p => `<span>${esc(p)}</span>`).join('')
+      : '<span class="none">无权限</span>';
+    return `<div class="mgrow ${e.enabled ? '' : 'dis'}">
+      <div class="mghd"><b>${esc(e.name || e.id)}</b>
+        <span class="badge ${bcls}">${esc(badge)}</span>
+        <span>${fmt(size(e))}</span>
+      </div>
+      <div class="mgmeta"><code>${esc(e.id)}</code> · v${esc(e.version || '?')}
+        ${e.error ? ' · ' + esc(e.error) : ''}</div>
+      <div class="chips">${chips}</div>
+      <div class="mgacts">
+        <button class="ghost" onclick="openExt('${esc(e.id)}','/')"
+          ${e.enabled ? '' : 'disabled'}>打开</button>
+        <button class="${e.enabled ? 'danger' : 'primary'}"
+          onclick="${e.enabled ? 'disableExt' : 'enableExt'}('${esc(e.id)}', this)">
+          ${e.enabled ? '禁用' : '启用'}</button>
+        <button class="ghost" onclick="openEditor('${esc(e.id)}')">编辑</button>
+        <button class="ghost" onclick="showLogs('${esc(e.id)}')">日志</button>
+        <button class="ghost danger"
+          onclick="confirmAct(this,'确认删除',() => delExtManage('${esc(e.id)}', this))">删除</button>
+      </div>
+    </div>`;
+  }).join('') : '<div class="snote">还没有扩展。</div>';
+
+  $('#manageBody').innerHTML = `
+    <div class="switch">
+      <div class="txt">扩展总开关
+        <small>关闭后所有扩展下线，桌面只留内核入口</small></div>
+      <button class="${conf.extensionsEnabled ? 'on' : 'danger'}"
+        onclick="setGlobal(${conf.extensionsEnabled ? 'false' : 'true'}, this)">
+        ${conf.extensionsEnabled ? '已启用' : '已禁用'}</button>
+    </div>
+    <div class="mgtop">
+      <button class="primary" onclick="openNew()">新建扩展</button>
+      <span class="grow"></span>
+      <button class="ghost" onclick="setSort('size')">按体积</button>
+      <button class="ghost" onclick="setSort('name')">按名称</button>
+      <button class="ghost" onclick="setSort('state')">按状态</button>
+    </div>
+    <div class="sh"><span>扩展</span><em>${list.length} 个 · 体积累计 ${fmt(list.reduce((a, e) => a + size(e), 0))}</em></div>
+    ${rows}
+    <div class="sh"><span>备份与恢复</span><em>整份替换</em></div>
+    <div class="srow bkbox">
+      <div class="shd"><b>全量备份</b><span>迁移 / 换机</span></div>
+      <div class="smeta">扩展代码 + 数据 + 桌面布局 + 共享存储</div>
+      <div class="sacts">
+        <button onclick="makeBackup(this)">生成备份</button>
+        <button onclick="pickRestore()">从备份恢复</button>
+        <input type="file" id="bkFile" accept=".zip,application/zip"
+          style="display:none" onchange="restoreFile(this)">
+      </div>
+      <div class="snote" id="bkOut"></div>
+    </div>
+    <div class="snote">禁用是持久状态：重启后仍不会加载。删除扩展默认保留数据，
+      可在「存储 → 残留数据」里彻底清掉。</div>
+  `;
+}
+
+async function setGlobal(on, btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await post('/api/settings', {extensionsEnabled: on});
+    DATA = {...DATA, ...d};
+    render();
+    renderManage();
+    toast(on ? '扩展已启用' : '扩展已全部禁用，桌面只保留内核入口', 2600);
+  }catch(e){ toast('切换失败：' + e.message, 3200); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function enableExt(id, btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await post(`/api/exts/${id}/enable`);
+    DATA = {...DATA, ...d};
+    render(); renderManage();
+    toast(`已启用 ${id}`);
+  }catch(e){ toast('启用失败：' + e.message); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function disableExt(id, btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await post(`/api/exts/${id}/disable`);
+    DATA = {...DATA, ...d};
+    render(); renderManage();
+    toast(`已禁用 ${id}，不会再自动加载`);
+  }catch(e){ toast('禁用失败：' + e.message); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function delExtManage(id, btn){
+  try{
+    const d = await api(`/api/exts/${id}?keepData=1`, {method: 'DELETE'});
+    if(!d.ok){ toast(d.error || '删除失败', 3200); return; }
+    toast(`已删除 ${id}，数据保留`, 2600);
+    await manageLoad();
+  }catch(e){ toast('删除失败：' + e.message, 3200); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+function openNew(){
+  $('#newExt').classList.add('on');
+  $('#newId').value = '';
+  $('#newName').value = '';
+  $('#newMsg').textContent = 'id 用小写字母、数字、连字符；创建后可继续编辑代码。';
+  setTimeout(() => $('#newId').focus(), 120);
+}
+function closeNew(){ $('#newExt').classList.remove('on'); }
+
+async function createExt(btn){
+  const id = $('#newId').value.trim();
+  const name = $('#newName').value.trim();
+  btn && (btn.disabled = true);
+  try{
+    const d = await post('/api/exts/create', {id, name});
+    if(!d.ok){ $('#newMsg').textContent = d.error || '创建失败'; return; }
+    DATA = {...DATA, ...d};
+    render();
+    closeNew();
+    toast(d.message || '已创建');
+    await manageLoad();
+  }catch(e){ $('#newMsg').textContent = '创建失败：' + e.message; }
+  finally{ btn && (btn.disabled = false); }
+}
+
+// ---------------------------------------------------------------- 编辑器
+
+let ED = {id: null, path: null, files: []};
+
+function openEditor(id){
+  closeManage();
+  ED = {id, path: null, files: []};
+  $('#edTitle').textContent = `${id} · 编辑`;
+  $('#edText').value = '';
+  $('#edMsg').textContent = '加载中…';
+  $('#editor').classList.add('on');
+  editorLoad(id);
+}
+function closeEditor(){ $('#editor').classList.remove('on'); }
+
+function entryFile(e){
+  const entry = (e && e.entry) || 'main';
+  return entry.endsWith('.py') ? entry : entry.replaceAll('.', '/') + '.py';
+}
+
+async function editorLoad(id, path){
+  if(path) ED.path = path;
+  if(!ED.path){
+    const e = (DATA.exts || []).find(x => x.id === id);
+    ED.path = entryFile(e);
+  }
+  try{
+    const d = await api(`/api/exts/${id}/file?path=${encodeURIComponent(ED.path)}`);
+    ED.files = d.files || [ED.path, 'manifest.json'];
+    ED.path = d.path;
+    $('#edText').value = d.text;
+    $('#edMsg').textContent = `${d.path} · ${fmt(d.bytes)}`;
+    renderEdTabs();
+    const b = await api(`/api/exts/${id}/backups`);
+    renderBackups(b);
+  }catch(e){ $('#edMsg').textContent = '读取失败：' + e.message; }
+}
+
+function renderEdTabs(){
+  $('#edTabs').innerHTML = ED.files.map(p => `
+    <button class="${p === ED.path ? 'on' : ''}"
+      onclick="editorLoad('${esc(ED.id)}','${esc(p)}')">${esc(p)}</button>`).join('');
+}
+
+function renderBackups(d){
+  const list = d.backups || [];
+  $('#edBackups').innerHTML = list.length
+    ? list.slice(0, 6).map(b => `<button class="ghost"
+        onclick="rollback('${esc(ED.id)}','${esc(b.id)}',this)">${esc(b.id)}</button>`).join('')
+    : '<span>（还没有备份；每次保存会自动留一份）</span>';
+}
+
+async function edSave(btn){
+  btn && (btn.disabled = true);
+  $('#edMsg').textContent = '保存中…';
+  try{
+    const d = await post(`/api/exts/${ED.id}/file`, {
+      path: ED.path, text: $('#edText').value,
+    });
+    if(!d.ok){ $('#edMsg').textContent = d.error || '保存失败'; return; }
+    await load();
+    const e = (DATA.exts || []).find(x => x.id === ED.id);
+    $('#edMsg').textContent = e && e.state !== 'running'
+      ? `已保存 · ${STATE_TXT[e.state] || e.state}：${e.error || ''}`
+      : `已保存 · 已重载 ${e && e.loadMs ? e.loadMs + 'ms' : ''}`;
+    toast(e && e.state === 'running' ? '已保存并重载' : '已保存，但扩展没有跑起来',
+      e && e.state === 'running' ? 1900 : 3600);
+    await editorLoad(ED.id, ED.path);
+  }catch(e){ $('#edMsg').textContent = '保存失败：' + e.message; }
+  finally{ btn && (btn.disabled = false); }
+}
+
+async function rollback(id, stamp, btn){
+  confirmAct(btn, '确认回滚', async () => {
+    try{
+      const d = await post(`/api/exts/${id}/restore`, {stamp});
+      if(!d.ok){ toast(d.error || '回滚失败', 3200); return; }
+      DATA = {...DATA, ...d};
+      render();
+      toast(d.message || '已回滚');
+      await editorLoad(id, ED.path);
+    }catch(e){ toast('回滚失败：' + e.message, 3200); }
+  });
+}
+
+// ---------------------------------------------------------------- 备份
+
+async function makeBackup(btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await post('/api/backup');
+    if(!d.ok){ toast(d.error || '备份失败', 3200); return; }
+    $('#bkOut').innerHTML = `已生成 ${esc(d.path)}<br>${fmt(d.bytes)} · ${d.files} 个文件`;
+    toast(`备份已生成（${d.exts.length} 个扩展）`, 2600);
+  }catch(e){ toast('备份失败：' + e.message, 3200); }
+  finally{ btn && (btn.disabled = false); }
+}
+
+function pickRestore(){
+  if(window.Shell && window.Shell.pickBackup){
+    window.Shell.pickBackup();
+    toast('选择备份 zip…');
+    return;
+  }
+  const input = $('#bkFile');
+  if(input) input.click();
+  else toast('当前环境不支持文件选择');
+}
+
+async function restoreFile(input){
+  const f = input.files && input.files[0];
+  if(!f) return;
+  const buf = await f.arrayBuffer();
+  try{
+    const d = await api('/api/restore', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/zip', 'X-Filename': f.name},
+      body: buf,
+    });
+    await handleRestore(d);
+  }catch(e){ toast('恢复失败：' + e.message, 3600); }
+  finally{ input.value = ''; }
+}
+
+async function handleRestore(d){
+  if(!d || !d.ok){
+    toast('恢复失败：' + ((d && d.error) || '未知原因'), 3600);
+    return;
+  }
+  toast(d.message || '已恢复备份', 2600);
+  await load();
+  await manageLoad();
+}
+
+window.__restoreResult = handleRestore;
 
 // ---------------------------------------------------------------- 存储
 
@@ -1049,6 +1457,55 @@ _HEAD = """<!doctype html>
   </div>
 </div>
 
+<div class="sheet" id="manage" onclick="if(event.target===this)closeManage()">
+  <div class="panel">
+    <div class="ph">
+      <b>扩展管理</b>
+      <button class="ghost" onclick="manageLoad(this)">刷新</button>
+      <button class="ghost" onclick="closeManage()">关闭</button>
+    </div>
+    <div class="sbody" id="manageBody"></div>
+  </div>
+</div>
+
+<div class="sheet" id="newExt" onclick="if(event.target===this)closeNew()">
+  <div class="panel">
+    <div class="ph">
+      <b>新建扩展</b>
+      <button class="ghost" onclick="closeNew()">关闭</button>
+    </div>
+    <div class="sbody">
+      <label class="flabel" for="newId">id（目录名，也用于深链）</label>
+      <input class="field" id="newId" autocapitalize="off" autocorrect="off"
+        spellcheck="false" placeholder="例如 weather">
+      <label class="flabel" for="newName">名称</label>
+      <input class="field" id="newName" placeholder="例如 天气">
+      <div class="snote" id="newMsg" style="margin-bottom:14px"></div>
+      <button class="primary" style="width:100%" onclick="createExt(this)">创建</button>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="editor" onclick="if(event.target===this)closeEditor()">
+  <div class="panel" style="height:88vh">
+    <div class="ph">
+      <b id="edTitle">编辑</b>
+      <button class="ghost" onclick="edSave(this)">保存</button>
+      <button class="ghost" onclick="closeEditor()">关闭</button>
+    </div>
+    <div class="edwrap">
+      <div class="edtabs" id="edTabs"></div>
+      <textarea class="editor" id="edText" spellcheck="false"
+        autocapitalize="off" autocomplete="off"></textarea>
+      <div class="edfoot"><span class="msg" id="edMsg"></span></div>
+      <div class="sbody" style="flex:0 0 auto;padding-top:0">
+        <div class="sh"><span>历史备份</span><em>点两下回滚</em></div>
+        <div class="sacts" id="edBackups"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <script>__JS__</script>
 </body></html>"""
@@ -1139,6 +1596,25 @@ def no_web_page(ext) -> str:
 {reg_txt}</pre>
 <a class="back" href="/">返回桌面</a>"""
     return _shell(m.get("name", ext.id), body)
+
+
+def disabled_page(ext_id: str, name: str = "", global_off: bool = False) -> str:
+    import html as _html
+
+    title = _html.escape(name or ext_id)
+    why = (
+        "扩展总开关已关闭，所有扩展都不会运行。"
+        if global_off
+        else "这个扩展已被单独禁用，不会加载，也不会在后台执行。"
+    )
+    body = f"""
+<h1>{title} 已禁用</h1>
+<p>{why}</p>
+<pre>id    {_html.escape(ext_id)}
+状态  disabled</pre>
+<a class="back" href="/">返回桌面</a>
+<p style="margin-top:14px;font-size:12px">在桌面右上角「⋯ → 管理扩展」里重新启用。</p>"""
+    return _shell(f"{ext_id} · 已禁用", body)
 
 
 def not_found_page(ext_id: str) -> str:

@@ -11,16 +11,16 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **0.5.0**（versionCode 7），内核 `KERNEL_VERSION = 0.5.0` |
-| 进度 | **B1–B5 已完成并在真机验证**；B6 未开始 |
+| 版本 | **0.6.0**（versionCode 8），内核 `KERNEL_VERSION = 0.6.0` |
+| 进度 | **B1–B6 已完成**（B6 沙箱验证，真机待验）；B7 未开始 |
 | 运行环境 | Android 8.0+（minSdk 26），arm64-v8a |
 | 构建产物 | debug APK ≈ 15 MB |
 
 已完成：骨架、扩展导入/热重载/日志、九项能力面、存储管理、总线/服务/共享存储、
-桌面宫格/图标/拖动排序/快捷方式/卡片/多 WebView 返回栈。
+桌面宫格/图标/拖动排序/快捷方式/卡片/多 WebView 返回栈、扩展管理/总开关/新建/编辑器/全量备份恢复。
 
-未开始：全局开关、全量备份恢复、新建扩展、最小编辑器（B6），看门狗/运行时重启（B7），
-release 签名与安装说明（B8）。详见 [docs/PROGRESS.md](docs/PROGRESS.md)。
+未开始：看门狗/运行时重启（B7），release 签名与安装说明（B8）。
+详见 [docs/PROGRESS.md](docs/PROGRESS.md)。
 
 ## 快速开始
 
@@ -64,6 +64,7 @@ python3.10 -m pip install requests   # 内核 httpclient 依赖
 python3.10 tests/test_b35.py         # 67 项：存储统计与清理
 python3.10 tests/test_b4.py          # 85 项：Store / Bus / Service / 拓扑
 python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 / 深链
+python3.10 tests/test_b6.py          # 88 项：管理 / 开关 / 新建 / 编辑器 / 备份
 ```
 
 测试直接驱动 `server.dispatch`，不需要 Android 环境，失败时返回非 0。
@@ -99,7 +100,7 @@ docs/
   SPEC.md                              需求规格（v0.10，唯一事实来源）
   TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
-tests/                                 沙箱端到端测试（208 项）
+tests/                                 沙箱端到端测试（296 项）
 tools/dev_server.py                    电脑上直接跑内核
 .github/workflows/release.yml          CI：测试 → 构建 → 发 Release
 ci/debug.keystore                      固定的 debug 签名（公开，保证覆盖安装）

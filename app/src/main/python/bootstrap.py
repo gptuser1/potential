@@ -3,7 +3,18 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from shell import bus, desktop, loader, platform, ports, sched, server, service, store
+from shell import (
+    bus,
+    desktop,
+    loader,
+    platform,
+    ports,
+    sched,
+    server,
+    service,
+    settings,
+    store,
+)
 
 _server = None
 _port = 0
@@ -106,6 +117,8 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
 
         # 桌面布局：用户拖出来的顺序，属于内核而不是任何扩展
         desktop.init(data_dir or ".", klog)
+        # 设置要在 restore 之前就绪：全局禁用与单扩展禁用决定谁能被加载
+        settings.init(data_dir or ".", klog)
 
         # 通信三层的单例。store 落盘，bus 起派发线程，service 只是张表。
         store.init(Path(data_dir or ".") / "store.db", klog)

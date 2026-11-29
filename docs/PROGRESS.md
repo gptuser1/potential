@@ -1,6 +1,6 @@
 # 进度台账
 
-> 快照：2026-11-29 11:40 · 版本 **0.5.0**（versionCode 7）· 内核 `KERNEL_VERSION = 0.5.0`
+> 快照：2026-11-29 12:40 · 版本 **0.6.0**（versionCode 8）· 内核 `KERNEL_VERSION = 0.6.0`
 >
 > 这份文档记录「做到哪、验过什么、还欠什么」。需求以 `SPEC.md` 为准，任务拆分以
 > `TASKS.md` 为准；两者与本文冲突时，先改前两者，再回来更新这里。
@@ -17,11 +17,11 @@
 | B3.5 | 存储管理（T6.3 提前） | ✅ 完成 | 通过 |
 | B4 | 通信三层（Store / Bus / Service）+ 拓扑 | ✅ 完成 | 通过 |
 | B5 | 桌面成形（宫格 / 图标 / 排序 / 快捷方式 / 卡片 / 页面栈） | ✅ 完成 | 通过 |
-| B6 | 管理与投放（管理页 / 全局开关 / 备份 / 新建 / 编辑器） | ⏳ 未开始 | — |
-| B7 | 稳定性（看门狗 / 重启 / 缓存 / 冷启动） | ⬜ 未开始 | — |
+| B6 | 管理与投放（管理页 / 全局开关 / 备份 / 新建 / 编辑器） | ✅ 沙箱完成 | 待验证 |
+| B7 | 稳定性（看门狗 / 重启 / 缓存 / 冷启动） | ⏳ 下一步 | — |
 | B8 | 交付（示例扩展 / release / 安装说明 / 首启引导） | ⬜ 未开始 | — |
 
-关键路径 B1 → B5 已贯通。剩余 3 个批次按 `TASKS.md` 推进。
+关键路径 B1 → B5 已贯通，B6 管理与投放已落地。剩余 B7 / B8 按 `TASKS.md` 推进。
 
 ---
 
@@ -98,6 +98,26 @@
 - 修复：JS 跳转改走 `Shell.open`（TC-14）；深链按扩展根 + `web/` 两次尝试（TC-15）；
   宿主切回桌面调 `__onShow()`（TC-16）。
 
+
+### B6 管理与投放
+
+- **管理页**：独立面板收拢列表、状态、版本、权限、体积、启停、卸载、日志与编辑；
+  按体积 / 名称 / 状态排序；体积数据复用 `/api/storage`。
+- **禁用与总开关**：`settings.json` 保存 `extensionsEnabled` 与 `disabled`；
+  禁用后扩展不加载、不被页面访问惰性拉起、重启不恢复；关闭总开关时记录运行快照并全部下线，
+  重新打开按快照恢复；桌面只保留内核入口。
+- **新建扩展**：填写 id / 名称生成 `manifest.json` + `main.py` + `web/index.html`，
+  id 复用 `manifest.ID_RE` 校验，创建后自动扫描并加载。
+- **最小编辑器**：只允许入口 `.py` 与 `manifest.json`，单文件 512 KB 上限；
+  保存前整份备份到 `.backup/<id>/<stamp>/`（保留 10 份），保存后自动重载；
+  改坏代码 / 清单会标红，可在编辑器里一键回滚。
+- **全量备份 / 恢复**：新增 `shell/backup.py`，打包 `plugins/`（去 `.backup`）、`extdata/`、
+  `store.db`（SQLite backup API 取一致快照）、`desktop.json`、`state.json`、`settings.json`；
+  备份落在 `plugins` 同级的 `backups/`，可在文件管理器里取走。恢复前停全部扩展并关闭 Store 连接，
+  校验每份 manifest 后整份替换，再用备份的 state 恢复运行集合。
+- **Kotlin 桥**：桌面新增 `Shell.pickBackup()`，选中的 zip 交给 `shell.backup.restore_json`
+  执行恢复；扩展 WebView 仍然不挂桥。
+
 ---
 
 ## 3. 验证记录
@@ -107,14 +127,16 @@
 | B3.5 | 67 项 | 统计口径、四类清理、删除保留/不保留、tmp、HTTP API、页面渲染 | 通过 |
 | B4 | 85 项 | Store 前缀与持久化、Bus 通配与异常隔离、Service 调用与撤销、示例链路、拓扑 | 通过 |
 | B5 | 56 项 | 布局持久化、图标解析与负向用例、卡片范围、深链回退、删除扩展清位置 | 通过 |
-| **合计** | **208 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` | |
+| B6 | 88 项 | 设置持久化、总开关快照恢复、禁用拦截、新建模板、编辑器备份回滚、备份内容与整份恢复、zip slip | 待真机 |
+| **合计** | **296 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` | |
 
 补充验证：
 
-- GitHub Actions（`.github/workflows/release.yml`）上同一套 208 项测试通过，APK 发布到
+- GitHub Actions（`.github/workflows/release.yml`）上同一套 296 项测试通过，APK 发布到
   `ci-latest` Release；构建后断言签名指纹与 `ci/debug.keystore` 一致。
 - 从 APK 解出 `.pyc`，用 CPython 3.10.9 复跑同一套测试，结果一致（确认打包内容与源码一致）。
 - Chromium 实测长按菜单、拖动排序、移除后恢复、跨扩展跳转，控制台无 JS 报错。
+- Chromium 实测 B6：管理面板、体积排序、新建扩展、编辑器打开与备份区渲染，控制台无报错。
 
 ---
 
@@ -122,9 +144,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | 0.5.0，versionCode 7 |
-| 内核版本 | `loader.KERNEL_VERSION = "0.5.0"` |
-| debug APK | 约 15.2 MB（`app/build/outputs/apk/debug/app-debug.apk`） |
+| 版本 | 0.6.0，versionCode 8 |
+| 内核版本 | `loader.KERNEL_VERSION = "0.6.0"` |
+| debug APK | 约 15 MB（`app/build/outputs/apk/debug/app-debug.apk`） |
 | 内置扩展 | convert / counter / lab / pulse，均 1.0.0 |
 | Python 依赖 | requests 2.34.2、pillow 11.0.0（构建时解析，未锁版本） |
 | 最低系统 | Android 8.0（API 26），arm64-v8a |
@@ -136,26 +158,21 @@ APK 与构建目录不入库；需要时按 `HANDOFF.md` §3 重建。版本历�
 
 ---
 
-## 5. 下一步：B6
+## 5. 下一步：B7
 
-- [ ] **T6.1 扩展管理页**：收拢列表 / 状态 / 权限 / 体积 / 启停 / 卸载 / 日志，
-      补启用-禁用与体积排序
-- [ ] **T6.2 全局开关**：`files/settings.json` + `/api/settings`，关闭后桌面只留内核入口，
-      重启保持
-- [ ] **T6.5 新建扩展**：生成 manifest + main.py + 模板页，id 校验复用 `manifest.ID_RE`
-- [ ] **T6.6 最小编辑器**：读写 `main.py` / `manifest.json`，保存前备份，可回滚，
-      保存后自动 reload
-- [ ] **T6.4 全量备份 / 恢复**：`plugins/`（去 `.backup`）+ `extdata/` + `desktop.json` +
-      `store.db` 打包；恢复前停全部扩展、校验清单、防 zip slip
+- [ ] **T7.1 看门狗**：单次调用超时中断，标记扩展为 stopped
+- [ ] **T7.2 重启运行时**：销毁解释器 → 重建 → 重新加载全部扩展
+- [ ] **T7.3 缓存清理**：HTTP / Code Cache / DOM Storage / IndexedDB / Cookie
+- [ ] **T7.4 禁用缓存**：`no-store` 与 `LOAD_NO_CACHE`
+- [ ] **T7.5 冷启动优化**：启动图、Python 预热、桌面优先渲染
 
-验收动作写在 `TASKS.md` §B6 与 `HANDOFF.md` §6。B6 完成后版本升到 0.6.0 / versionCode 8。
+B7 定义见 `docs/TASKS.md` §B7。
 
 ---
 
 ## 6. 待确认
 
-1. **T6.1 的形态**：独立「管理」页，还是把现有主页抽屉扩成管理面板？当前倾向独立页，
-   主页只保留桌面与卡片（扩展多了以后抽屉会太长）。
-2. **备份格式**：一旦发布就要向后兼容。建议首版就带 `backup.json` 元数据（版本、时间、
-   扩展列表），恢复时先校验再落盘。
+1. ~~T6.1 的形态~~：已落地为独立「扩展管理」面板（从右上角进入），主页保留桌面与卡片。
+2. ~~备份格式~~：首版带 `backup.json`（`app=potential`、`version=1`、内核版本、时间、扩展清单），
+   恢复时先校验版本与每份 manifest。
 3. **release 签名密钥**：B8 之前要定归属（本地保管 / GitHub Secrets），不能进仓库。

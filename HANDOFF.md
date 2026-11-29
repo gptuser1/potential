@@ -1,9 +1,9 @@
 # 交接文档
 
-> **一句话**：壳、运行时、能力面、通信、桌面都已经跑通并在真机验证，当前版本 **0.5.0
-> （versionCode 7）**；下一批是 **B6 管理与投放**（全局开关、备份恢复、新建扩展、最小编辑器）。
+> **一句话**：壳、运行时、能力面、通信、桌面、管理与投放都已经落地，当前版本 **0.6.0
+> （versionCode 8）**；B6 沙箱验证通过，下一批是 **B7 稳定性**（看门狗、重启、缓存）。
 >
-> 最后更新：2026-11-29 · 对应规格 `docs/SPEC.md` v0.10 · 任务表 `docs/TASKS.md`
+> 最后更新：2026-11-29 · 对应规格 `docs/SPEC.md` v0.11 · 任务表 `docs/TASKS.md`
 
 ---
 
@@ -19,14 +19,16 @@
 | 总线 / 服务 / 共享存储 | 可用 | `ctx.bus` / `ctx.service` / `ctx.store`，主页「拓扑」 |
 | 存储统计与清理（缓存 / 数据 / 残留 / 日志 / 备份） | 可用 | 主页「存储」 |
 | 桌面宫格 / 图标 / 拖动排序 / 快捷方式 / 卡片 / 多 WebView 返回栈 | 可用 | 桌面本体 |
-| 全局开关 / 备份恢复 / 新建扩展 / App 内编辑器 | **未做** | B6 |
+| 扩展管理 / 启用禁用 / 全局开关 | 可用 | 「⋯ → 管理扩展」 |
+| 新建扩展 / App 内最小编辑器 / 回滚 | 可用 | 管理页 → 新建 / 编辑 |
+| 全量备份 / 恢复 | 可用 | 管理页 → 备份与恢复 |
 | 看门狗 / 运行时重启 / WebView 缓存清理 | **未做** | B7 |
 | release 签名 / 安装说明 / 首启引导 | **未做** | B8 |
 
 ### 1.2 验证到哪一步
 
 - **真机**：B1–B5 每一批都由用户在 arm64 Android 真机上装 APK 验证通过。
-- **沙箱**：`tests/` 下 208 项端到端断言全过（B3.5 67 / B4 85 / B5 56），
+- **沙箱**：`tests/` 下 296 项端到端断言全过（B3.5 67 / B4 85 / B5 56 / B6 88），
   跑法见 §3.3。测试直接驱动 `server.dispatch`，不需要起 Android。
 - **打包产物**：从 APK 里解出 `.pyc` 用 CPython 3.10.9 复跑同一套测试，结果一致。
 - **前端**：Chromium 实测长按、拖动、移除恢复、跨扩展跳转，无 JS 报错。
@@ -146,6 +148,7 @@ python3.10 -m pip install requests   # 内核 httpclient 依赖；APK 内由 Cha
 python3.10 tests/test_b35.py         # 67 项：存储统计与清理
 python3.10 tests/test_b4.py          # 85 项：Store / Bus / Service / 拓扑
 python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 / 深链 / 删除
+python3.10 tests/test_b6.py          # 88 项：管理 / 开关 / 新建 / 编辑器 / 备份恢复
 ```
 
 三个脚本都返回非 0 表示失败；用 `SRC=` / `ASSETS=` 可以指向解包后的 APK 验证 `.pyc`。
@@ -170,7 +173,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   <https://github.com/gptuser1/potential/releases/tag/ci-latest>。
 - **打 tag**：`git tag v0.6.0 && git push origin v0.6.0`，生成同名 Release。
 
-每次先跑 208 项测试再构建，APK 与 `.sha256` 同时出现在 Release 和 run 页面的 Artifacts。
+每次先跑 296 项测试再构建，APK 与 `.sha256` 同时出现在 Release 和 run 页面的 Artifacts。
 CI 使用仓库里的 `ci/debug.keystore` 签名，与早期本地构建同签名，可以直接覆盖安装；
 这是公开的 debug key，只服务于自用安装，B8 的正式签名另行配置。
 
@@ -291,47 +294,33 @@ _api → loader.kernel().load("convert")
 
 ---
 
-## 6. 下一步：B6 管理与投放
+## 6. 下一步：B7 稳定性
 
-任务定义在 `docs/TASKS.md` §B6。现状、落点与建议顺序：
+B6 已落地：管理页、总开关、新建、编辑器、全量备份恢复都在管理面板里。任务定义见
+`docs/TASKS.md` §B7，建议顺序：
 
-| 顺序 | 任务 | 已有基础 | 要补什么 | 主要落点 |
-|---|---|---|---|---|
-| 1 | **T6.1 扩展管理页** | 列表、状态、权限、体积、启停、卸载、日志都已存在，但散在主页与存储页 | 收拢成独立「管理」页；补权限展示、体积排序、启用/禁用（未运行的保留在桌面灰色） | `views.py`、`server.py` |
-| 2 | **T6.2 全局开关** | 无 | `files/settings.json` + `GET/POST /api/settings`；关闭后桌面只留内核入口（管理/存储/设置），扩展不自动恢复 | `loader.py`、`desktop.py`、`server.py`、`views.py` |
-| 3 | **T6.5 新建扩展** | `importer.py` 已有 zip 安装与校验 | 生成 `manifest.json` + `main.py` + `web/index.html` 模板；id 校验复用 `manifest.ID_RE`；写完自动扫描 | `importer.py`、`server.py`、`views.py` |
-| 4 | **T6.6 最小编辑器** | 备份目录与 `importer` 的备份逻辑已有 | 读写 `plugins/<id>/main.py`、`manifest.json`；保存前备份到 `.backup/<id>/<ts>/`；保存后 `reload`；列出备份可回滚；**限制体积与路径** | `importer.py`、`server.py`、`views.py` |
-| 5 | **T6.4 全量备份 / 恢复** | `storage` 有六类统计 | 打包 `plugins/`（去 `.backup`）+ `extdata/` + `desktop.json` + `store.db`；恢复前停全部扩展、校验 manifest、防 zip slip；恢复后重建布局 | 新模块 `shell/backup.py`、`server.py`、`views.py` |
+| 顺序 | 任务 | 要补什么 | 主要落点 |
+|---|---|---|---|
+| 1 | **T7.1 看门狗** | 单次调用超时中断，标记扩展为 stopped，不自动重启；`while True` 不能拖垮全局 | `server.py`、`loader.py` |
+| 2 | **T7.2 重启运行时** | 销毁解释器 → 重建 → 重新加载全部扩展；一键复原 | `bootstrap.py`、`Kotlin` |
+| 3 | **T7.3 缓存清理** | HTTP / Code Cache / DOM Storage / IndexedDB / Cookie 全覆盖 | `MainActivity.kt`、`views.py` |
+| 4 | **T7.4 禁用缓存** | `no-store` + `LOAD_NO_CACHE`，改完即见 | `MainActivity.kt`、`server.py` |
+| 5 | **T7.5 冷启动优化** | 启动图、Python 预热、桌面优先渲染 | `MainActivity.kt`、`PyRuntime.kt` |
 
-**为什么这个顺序**：T6.1 是其余四项的入口，先把已有能力收拢，后面加按钮才有地方放；
-T6.2 只动设置与桌面过滤，独立且能立刻兜底；T6.5 / T6.6 共用「写文件 + 备份 + 重载」，
-一起做省一次返工；T6.4 放最后，因为它要等前四项把目录与设置项定下来，否则备份格式会反复改。
-
-**每项的验收动作**（沿用 SPEC 的 TC）：
-
-- T6.1：关掉一个扩展 → 桌面图标变灰、点开提示未加载；再启用 → 恢复。
-- T6.2：全局关闭 → 桌面只剩内核入口，重启 App 仍关闭；再打开 → 扩展按 `state.json` 恢复。
-- T6.5：新建 `demo` → 桌面出现图标 → 打开是模板页 → 改标题重载生效。
-- T6.6：改坏 `main.py` → 保存后标红 → 回滚到上一版 → 恢复正常。
-- T6.4：备份 → 卸载重装 → 恢复 → 桌面布局、扩展数据、共享存储都在。
-
-B7 / B8 的定义见 `docs/TASKS.md`，暂不动。
-
----
+**验收动作**：写 `while True` → 扩展被杀掉但桌面可用；点重启 → 3 秒内恢复；清理缓存后
+WebView 目录归零；改完扩展刷新即见。B8 的定义见 `docs/TASKS.md`，等 B7 收尾后再动。
 
 ## 7. 已知问题与技术债
 
 | 项 | 影响 | 建议 |
 |---|---|---|
 | pip 依赖未锁版本 | 换机器重建可能拉到新版本（本次是 requests 2.34.2 / pillow 11.0.0） | 在 `chaquopy.pip` 里写 `install("requests==2.34.2")`，或提交 `requirements.txt` |
-| 没有 CI | 合并前只能本地跑 `tests/` | 加 GitHub Actions：`./gradlew assembleDebug` + 三个测试（需装 3.10 与 SDK） |
 | 测试是脚本不是 pytest | 断言信息够用，但没有 fixture / 覆盖率 | 保持现状即可，别为了形式重写；新增模块按同样风格加 `tests/test_*.py` |
 | 后台任务只在进程内 | 进程被杀后错过的不补跑，息屏可能被 ROM 冻结 | B7 接 WorkManager，仅日级任务 |
 | WebView 缓存未清 | 偶发「改了没生效」 | B7 的 T7.3 / T7.4 |
 | 只有 arm64 | x86 模拟器装不上 | 自用足够；要模拟器时临时加 `x86_64` |
 | 中文硬编码 | 无法切语言 | 自用不做 i18n；若要做，先抽 `views.py` 里的文案 |
 | 无 release 签名 | 现在只有 debug APK | B8：自签 keystore，密钥不进仓库 |
-| 卸载即丢数据 | 换机/重装无法迁移 | B6 的 T6.4 解决 |
 
 ---
 
@@ -376,8 +365,8 @@ B7 / B8 的定义见 `docs/TASKS.md`，暂不动。
 
 - [ ] clone 后 `./gradlew assembleDebug` 成功
 - [ ] `python3.10 tools/dev_server.py` 打开首页，`/api/exts` 有 4 个扩展
-- [ ] `tests/` 三个脚本 208 项全过
+- [ ] `tests/` 四个脚本 296 项全过
 - [ ] 装到真机，桌面 4 个图标，完成 §3.4 的 30 秒自检
 - [ ] 读 `docs/SPEC.md` §4（FR-1 至 FR-12）与 §6（技术约束）
-- [ ] 读 `docs/TASKS.md` 的 B5 落地情况与 B6 任务表
-- [ ] 确认 §6 的第一项（T6.1）范围，开分支
+- [ ] 读 `docs/TASKS.md` 的 B6 落地情况与 B7 任务表
+- [ ] 确认 §6 的 B7 范围，开分支

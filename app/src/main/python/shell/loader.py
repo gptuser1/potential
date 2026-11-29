@@ -23,11 +23,12 @@ from pathlib import Path
 
 from . import manifest as mf
 from . import sched as scheduler_mod
+from . import settings
 from .ctx import Ctx
 from .logs import ExtLog
 from .registry import Registry
 
-KERNEL_VERSION = "0.5.0"
+KERNEL_VERSION = "0.6.0"
 
 STATE_IDLE = "idle"
 STATE_LOADING = "loading"
@@ -249,6 +250,10 @@ class Kernel:
             ext = self.exts.get(ext_id)
             if ext is None:
                 return None
+            # 禁用是持久状态：被禁用的扩展不 import、不跑 setup，
+            # 也不能因为一次页面访问就被惰性拉起来。
+            if settings.ready() and not settings.is_ext_enabled(ext_id):
+                return ext
             if ext.state in (STATE_RUNNING, STATE_INVALID, STATE_LOADING):
                 return ext
             if ext.manifest is None:
@@ -424,7 +429,10 @@ class Kernel:
         """重启后把上次在跑的扩展重新加载，定时任务随之恢复。
 
         失败的跳过——启动阶段一个坏扩展不能把整个内核卡住。
+        全局禁用或单个禁用时不恢复：用户关掉的东西不该被一次重启打开。
         """
+        if settings.ready() and not settings.enabled():
+            return 0
         try:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -436,6 +444,8 @@ class Kernel:
             ext = self.exts.get(ext_id)
             if ext is None or ext.state != STATE_IDLE:
                 continue
+            if settings.ready() and not settings.is_ext_enabled(ext_id):
+                continue
             try:
                 self.load(ext_id)
                 n += 1
@@ -444,6 +454,9 @@ class Kernel:
         return n
 
     # ---- 查询 ----
+
+    def running_ids(self) -> list:
+        return sorted(self._running)
 
     def get(self, ext_id: str):
         return self.exts.get(ext_id)

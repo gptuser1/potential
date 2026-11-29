@@ -253,6 +253,15 @@ def init(path, log=None) -> Store:
     return _store
 
 
+def reset() -> None:
+    """关掉连接并清空单例。恢复备份时数据库文件要被整份替换，
+    旧连接握着已删除的 inode，不关掉就会继续写进不存在的文件。"""
+    global _store
+    if _store is not None:
+        _store.close()
+        _store = None
+
+
 def get() -> Store:
     if _store is None:
         raise RuntimeError("store 尚未初始化，bootstrap.start() 必须先调用")

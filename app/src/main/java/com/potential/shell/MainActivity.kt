@@ -66,6 +66,11 @@ class MainActivity : AppCompatActivity() {
             if (uri != null) importZip(uri)
         }
 
+    private val pickBackup =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) restoreZip(uri)
+        }
+
     private val askNotify =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (!granted) Log.w(TAG, "通知权限被拒绝，扩展通知不会显示")
@@ -497,6 +502,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun pickBackup() {
+            if (!deskPage) return
+            runOnUiThread {
+                try {
+                    pickBackup.launch(
+                        arrayOf("application/zip", "application/octet-stream", "*/*")
+                    )
+                } catch (t: Throwable) {
+                    Log.e(TAG, "launch backup picker failed", t)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun version(): String = PyRuntime.statusLine()
     }
 
@@ -540,6 +559,39 @@ class MainActivity : AppCompatActivity() {
         }
     } catch (t: Throwable) {
         null
+    }
+
+    // ---------------------------------------------------------------- 恢复备份
+
+    private fun restoreZip(uri: Uri) {
+        thread(name = "restore-zip") {
+            val json = try {
+                val name = queryName(uri) ?: "backup.zip"
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("打不开这个文件")
+
+                if (bytes.size > MAX_ZIP) {
+                    throw IllegalStateException(
+                        "文件 ${bytes.size / 1048576} MB，超过 32 MB 上限"
+                    )
+                }
+
+                val py = Python.getInstance()
+                val kernel = py.getModule("shell.loader").callAttr("kernel")
+                py.getModule("shell.backup")
+                    .callAttr("restore_json", kernel, name, bytes)
+                    .toString()
+            } catch (t: Throwable) {
+                Log.e(TAG, "restore failed", t)
+                """{"ok":false,"error":${quote(t.message ?: t.javaClass.simpleName)}}"""
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                desk.evaluateJavascript(
+                    "window.__restoreResult && window.__restoreResult($json)", null
+                )
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 生命周期

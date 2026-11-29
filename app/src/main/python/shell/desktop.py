@@ -38,13 +38,17 @@ def init(data_dir, log=None) -> None:
 
 def _load() -> None:
     global _data
+    empty = {"order": [], "hidden": []}
     if _path is None or not _path.is_file():
+        _data = empty
         return
     try:
         raw = json.loads(_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        _data = empty
         return
     if not isinstance(raw, dict):
+        _data = empty
         return
     _data = {
         "order": _ids(raw.get("order")),

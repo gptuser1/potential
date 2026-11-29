@@ -10,6 +10,7 @@ zip 的形态允许两种：
 （即：有一层与 id 同名的目录，或者直接是扩展内容）
 """
 
+import html
 import json
 import shutil
 import tempfile
@@ -22,6 +23,7 @@ from . import manifest as mf
 MAX_ZIP_BYTES = 32 * 1024 * 1024
 MAX_FILES = 3000
 MAX_UNPACKED = 96 * 1024 * 1024
+MAX_EDIT_BYTES = 512 * 1024
 KEEP_BACKUPS = 10
 
 
@@ -189,12 +191,11 @@ def _install_dir(kernel, ext_id: str, src: Path, filename: str, man: dict) -> di
 def _backup(kernel, ext_id: str):
     """装之前留一份，装坏了能退回去。"""
     target = kernel.plugins_dir / ext_id
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    dest = kernel.backup_dir / ext_id / stamp
+    dest = kernel.backup_dir / ext_id / _stamp()
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
         shutil.copytree(target, dest, ignore=shutil.ignore_patterns("__pycache__"))
-    except OSError:
+    except (OSError, shutil.Error):
         return None
 
     # 只留最近 KEEP_BACKUPS 份
@@ -209,19 +210,51 @@ def _backup(kernel, ext_id: str):
     return dest
 
 
+def _stamp() -> str:
+    """秒级时间戳加毫秒后缀：编辑器连续保存两次时不会撞进同一个目录。"""
+    now = time.time()
+    return time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + \
+        f"-{int(now * 1000) % 1000:03d}"
+
+
 def list_backups(kernel, ext_id: str) -> list:
     root = kernel.backup_dir / ext_id
     if not root.is_dir():
         return []
     return sorted(
-        ({"id": d.name, "path": str(d)} for d in root.iterdir() if d.is_dir()),
+        (
+            {
+                "id": d.name,
+                "path": str(d),
+                "files": _count_files(d),
+            }
+            for d in root.iterdir()
+            if d.is_dir()
+        ),
         key=lambda x: x["id"],
         reverse=True,
     )
 
 
+def _count_files(root: Path) -> int:
+    n = 0
+    try:
+        for p in Path(root).rglob("*"):
+            if p.is_file():
+                n += 1
+    except OSError:
+        pass
+    return n
+
+
 def restore_backup(kernel, ext_id: str, stamp: str) -> dict:
+    if not stamp or stamp in (".", "..") or "/" in stamp or "\\" in stamp:
+        raise ImportError_("备份名不合法")
     src = kernel.backup_dir / ext_id / stamp
+    try:
+        src.resolve().relative_to(kernel.backup_dir.resolve())
+    except (OSError, ValueError):
+        raise ImportError_("备份名不合法")
     if not src.is_dir():
         raise ImportError_(f"找不到备份 {stamp}")
     target = kernel.plugins_dir / ext_id
@@ -231,6 +264,199 @@ def restore_backup(kernel, ext_id: str, stamp: str) -> dict:
     kernel.scan()
     kernel.reload(ext_id)
     return {"ok": True, "message": f"已恢复到 {stamp}"}
+
+
+# ---------------------------------------------------------------- 新建与编辑
+
+
+def entry_rel(ext) -> str:
+    """扩展入口文件在扩展目录里的相对路径。"""
+    entry = (ext.manifest or {}).get("entry") or "main"
+    if entry.endswith(".py"):
+        return entry
+    return entry.replace(".", "/") + ".py"
+
+
+def editable_paths(ext) -> list:
+    out = [entry_rel(ext), "manifest.json"]
+    return [p for i, p in enumerate(out) if p not in out[:i]]
+
+
+def _edit_target(ext, rel: str) -> Path:
+    """把编辑器传来的路径钉死在「入口 .py」和 manifest.json 上。
+
+    不接受任意路径：管理页是给用户改代码的，不是文件管理器；
+    限定两个文件，越界与符号链接都没有可乘之机。
+    """
+    if rel not in editable_paths(ext):
+        raise ImportError_(f"只能编辑 {('、'.join(editable_paths(ext)))}")
+    root = ext.path.resolve()
+    target = (ext.path / rel).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise ImportError_("路径越界")
+    return target
+
+
+def read_file(kernel, ext_id: str, rel: str) -> dict:
+    ext = kernel.get(ext_id)
+    if ext is None:
+        raise ImportError_(f"没有扩展 {ext_id}")
+    target = _edit_target(ext, rel)
+    try:
+        data = target.read_bytes()
+    except OSError as e:
+        raise ImportError_(f"读不到 {rel}：{e.strerror}")
+    if len(data) > MAX_EDIT_BYTES:
+        raise ImportError_(
+            f"{rel} 有 {len(data) // 1024} KB，超过 {MAX_EDIT_BYTES // 1024} KB 上限"
+        )
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ImportError_(f"{rel} 不是 UTF-8 文本")
+    return {
+        "ok": True,
+        "id": ext_id,
+        "path": rel,
+        "text": text,
+        "bytes": len(data),
+        "files": editable_paths(ext),
+    }
+
+
+def write_file(kernel, ext_id: str, rel: str, text: str) -> dict:
+    ext = kernel.get(ext_id)
+    if ext is None:
+        raise ImportError_(f"没有扩展 {ext_id}")
+    if not isinstance(text, str):
+        raise ImportError_("内容必须是文本")
+    size = len(text.encode("utf-8"))
+    if size > MAX_EDIT_BYTES:
+        raise ImportError_(
+            f"内容有 {size // 1024} KB，超过 {MAX_EDIT_BYTES // 1024} KB 上限"
+        )
+    target = _edit_target(ext, rel)
+    backup = _backup(kernel, ext_id)
+    if backup is None:
+        raise ImportError_("保存前备份失败，已放弃写入")
+
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(target)
+    except OSError as e:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise ImportError_(f"写入失败：{e.strerror}")
+
+    kernel.scan()
+    kernel.reload(ext_id)
+    ext = kernel.get(ext_id)
+    return {
+        "ok": True,
+        "id": ext_id,
+        "path": rel,
+        "backup": backup.name,
+        "bytes": size,
+        "ext": ext.to_dict() if ext else None,
+    }
+
+
+_NEW_MAIN = '''"""Generated by Potential."""
+
+
+def setup(ctx):
+    def info():
+        return {{"ok": True, "name": {name_lit}}}
+
+    ctx.route.get("/info", info)
+'''
+
+_NEW_WEB = """<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{name}</title>
+<style>
+html,body{{margin:0;height:100%;background:#0B0D10;color:#E8ECF2}}
+body{{font:15px/1.6 -apple-system,"Noto Sans SC",system-ui,sans-serif;
+  display:flex;flex-direction:column;justify-content:center;padding:30px 24px}}
+h1{{font-size:20px;margin:0 0 6px}}
+p{{color:#7F8B99;font-size:13px;margin:0 0 18px}}
+pre{{background:#151A20;border:1px solid #252C35;border-radius:12px;
+  padding:13px 15px;font:12px/1.7 ui-monospace,Menlo,monospace;color:#B9C4D0;
+  white-space:pre-wrap;word-break:break-word}}
+</style></head><body>
+<h1>{name}</h1>
+<p>这个页面是「新建扩展」生成的模板。</p>
+<pre id="out">正在访问扩展 API…</pre>
+<script>
+fetch('api/info').then(r => r.json()).then(d =>
+  document.getElementById('out').textContent = JSON.stringify(d, null, 2)
+).catch(e => document.getElementById('out').textContent = '请求失败：' + e);
+</script>
+</body></html>"""
+
+
+def create_ext(kernel, ext_id: str, name: str) -> dict:
+    """按模板新建一个扩展。id 校验与目录检查都在这里，页面只发两个字段。"""
+    ext_id = (ext_id or "").strip()
+    name = (name or "").strip()
+    if not mf.ID_RE.match(ext_id):
+        raise ImportError_(
+            "id 只能用小写字母、数字、连字符，须以字母或数字开头，最长 63"
+        )
+    if not name:
+        raise ImportError_("名称不能为空")
+    if len(name) > 40:
+        raise ImportError_("名称最长 40 个字符")
+    if any(ord(c) < 32 for c in name):
+        raise ImportError_("名称不能含控制字符")
+
+    target = kernel.plugins_dir / ext_id
+    if target.exists():
+        raise ImportError_(f"已经有扩展 {ext_id} 了")
+
+    try:
+        (target / "web").mkdir(parents=True)
+        manifest = {
+            "id": ext_id,
+            "name": name,
+            "version": "1.0.0",
+            "entry": "main",
+            "permissions": [],
+            "web": "web/index.html",
+            "color": "#4C8DFF",
+            "description": "",
+        }
+        (target / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        (target / "main.py").write_text(
+            _NEW_MAIN.format(name_lit=json.dumps(name, ensure_ascii=False)),
+            encoding="utf-8",
+        )
+        (target / "web" / "index.html").write_text(
+            _NEW_WEB.format(name=html.escape(name, quote=True)), encoding="utf-8"
+        )
+    except OSError as e:
+        shutil.rmtree(target, ignore_errors=True)
+        raise ImportError_(f"创建失败：{e.strerror}")
+
+    kernel.scan()
+    ext = kernel.load(ext_id)
+    return {
+        "ok": True,
+        "id": ext_id,
+        "message": f"已创建 {name}",
+        "ext": ext.to_dict() if ext else None,
+    }
 
 
 def install_json(kernel, filename: str, data: bytes) -> str:

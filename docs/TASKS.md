@@ -2,8 +2,8 @@
 
 版本：v1.1
 日期：2026-11-29
-对应规格：SPEC.md v0.10
-状态：B1–B5 已完成并在真机验证；下一步 B6。进度明细见 `PROGRESS.md`。
+对应规格：SPEC.md v0.11
+状态：B1–B6 已完成（B6 沙箱验证，真机待验）；下一步 B7。进度明细见 `PROGRESS.md`。
 
 ---
 
@@ -261,6 +261,25 @@
 | T6.4 | **全量备份 / 恢复**：打包所有扩展目录与数据为 zip，可从 zip 恢复 | T3.1–3.3 | 换机可迁移 | 你：备份→清空→恢复 | FR-6.5 |
 | T6.5 | **新建扩展**：填 id 与名称，生成 manifest + 空 main.py + 模板页 | T2.5 | 从零开始不用改文件系统 | 你：新建后能打开 | FR-11.3 |
 | T6.6 | **最小编辑器**：查看 / 编辑 `main.py`、`manifest.json`，保存前自动备份，可回滚 | T2.3 | 手机上也能改代码 | 你：改错→回滚→恢复 | FR-11.4 / FR-11.5 |
+
+**B6 落地情况**
+
+| 任务 | 结果 |
+|---|---|
+| T6.1 管理页 | 独立「扩展管理」面板：状态徽章、版本、权限 chips、体积、按体积/名称/状态排序、启停、日志、编辑、删除（默认保留数据）。体积复用 `/api/storage`，不重复统计 |
+| T6.2 总开关 | `files/settings.json` 保存 `extensionsEnabled` / `disabled` / `pausedRunning`；关闭时先记录在跑集合再全部下线，打开按快照恢复；`loader.load` 与 `restore` 都检查设置，禁用不会被页面访问惰性拉起 |
+| T6.4 备份恢复 | 新增 `shell/backup.py`。备份含 `backup.json`、`plugins/`（去 `.backup`）、`extdata/`、`store.db`（SQLite backup API）、`desktop.json`、`state.json`、`settings.json`，落在 `plugins` 同级 `backups/`。恢复先停扩展、关 Store 连接，校验每份 manifest 后整份替换，再按备份的 state 恢复运行集合 |
+| T6.5 新建扩展 | `importer.create_ext` 生成 manifest + main.py + 模板页；id 复用 `manifest.ID_RE`；创建后自动 scan + load |
+| T6.6 编辑器 | 只允许入口 `.py` 与 `manifest.json`，单文件 512 KB；保存前整份备份到 `.backup/<id>/<stamp>/`（保留 10 份），保存后自动 reload；改坏代码/清单标红，编辑器内可回滚 |
+
+**三个计划外修正**
+
+1. **总开关不能只下线不清点**。`unload` 会不断重写 `state.json`，关闭时若不先记录
+   `pausedRunning`，重新打开就恢复不出原来的运行集合。
+2. **禁用必须落在 loader**。只在管理页置灰没有用：打开扩展会走 `ensure_loaded` 惰性加载，
+   HTTP 路由也能把禁用项拉起来。检查放进 `load/restore`，页面再补 403 提示。
+3. **恢复 Store 必须先关连接**。SQLite 连接握着已删除的 inode，替换 `store.db` 后旧连接
+   会继续写进不存在的文件；恢复流程先 `store.reset()`，替换后重新 `init`。
 
 ---
 

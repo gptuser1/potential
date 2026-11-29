@@ -95,6 +95,7 @@ jobs:
           python tests/test_b35.py
           python tests/test_b4.py
           python tests/test_b5.py
+          python tests/test_b6.py
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
