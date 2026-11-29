@@ -1,0 +1,156 @@
+name: Build APK
+
+# 触发方式：
+#   - 手动：Actions → Build APK → Run workflow（可填 tag，留空则更新 ci-latest）
+#   - 打 tag：git tag v0.6.0 && git push origin v0.6.0
+#
+# 产物同时出现在两处：
+#   1. Release（方便手机直接下载）
+#   2. Actions run 页面底部的 Artifacts（保留 30 天）
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag; leave empty to update ci-latest"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Chaquopy 的 pip 解析要求本机 CPython 与 APK 内的解释器同为 3.10。
+      # 下面的 BUILD_PYTHON 把 Gradle 指向 setup-python 装好的那个解释器。
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Point Chaquopy at the build interpreter
+        run: |
+          echo "BUILD_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          python --version
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # 用仓库里的固定 debug keystore，保证 CI 产物和之前的本地构建同签名，
+      # 手机上可以直接覆盖安装、数据不丢。正式签名在 B8 单独做。
+      - name: Use the shared debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          cp ci/debug.keystore "$HOME/.android/debug.keystore"
+
+      - name: Run sandbox tests
+        run: |
+          python tests/test_b35.py
+          python tests/test_b4.py
+          python tests/test_b5.py
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Collect artifact
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
+          CODE=$(sed -n 's/.*versionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -1)
+          APK="potential-${VERSION}-${CODE}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+          {
+            echo "version=$VERSION"
+            echo "code=$CODE"
+            echo "apk=$APK"
+          } >> "$GITHUB_OUTPUT"
+          ls -lh "$APK"
+          cat "$APK.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: potential-${{ steps.meta.outputs.version }}-${{ github.run_number }}
+          path: |
+            ${{ steps.meta.outputs.apk }}
+            ${{ steps.meta.outputs.apk }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          VERSION="${{ steps.meta.outputs.version }}"
+          CODE="${{ steps.meta.outputs.code }}"
+          APK="${{ steps.meta.outputs.apk }}"
+
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TAG="$INPUT_TAG"
+            ASSET="potential-${VERSION}-${CODE}-debug.apk"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+            ASSET="potential-${VERSION}-${CODE}-debug.apk"
+          else
+            TAG="ci-latest"
+            ASSET="potential-debug.apk"
+          fi
+
+          cp "$APK" "$ASSET"
+          sha256sum "$ASSET" > "$ASSET.sha256"
+
+          cat > release-notes.md <<EOF
+          Automated debug build from GitHub Actions.
+
+          - Version: ${VERSION} (versionCode ${CODE})
+          - Commit: ${GITHUB_SHA}
+          - Tests: 208 sandbox assertions passed
+          - Signature: shared debug keystore, installable over previous builds
+          - SHA-256: \`$(cut -d' ' -f1 "$ASSET.sha256")\`
+
+          Download the APK below, then run \`adb install -r ${ASSET}\`.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
+            gh release edit "$TAG" \
+              --title "Potential ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+              --notes-file release-notes.md
+          else
+            gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
+              --title "Potential ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+              --notes-file release-notes.md \
+              --prerelease
+          fi

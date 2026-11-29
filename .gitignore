@@ -13,6 +13,8 @@ local.properties
 *.dex
 *.jks
 *.keystore
+# CI 用的公开 debug 签名，只为覆盖安装签名一致；不是发布密钥
+!ci/debug.keystore
 
 # Python
 __pycache__/
