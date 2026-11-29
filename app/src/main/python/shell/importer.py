@@ -279,14 +279,17 @@ def entry_rel(ext) -> str:
 
 def editable_paths(ext) -> list:
     out = [entry_rel(ext), "manifest.json"]
+    web = (ext.manifest or {}).get("web")
+    if web:
+        out.append(web)
     return [p for i, p in enumerate(out) if p not in out[:i]]
 
 
 def _edit_target(ext, rel: str) -> Path:
-    """把编辑器传来的路径钉死在「入口 .py」和 manifest.json 上。
+    """把编辑器传来的路径钉死在入口 .py、清单和清单声明的页面上。
 
     不接受任意路径：管理页是给用户改代码的，不是文件管理器；
-    限定两个文件，越界与符号链接都没有可乘之机。
+    限定这三个文件，越界与符号链接都没有可乘之机。
     """
     if rel not in editable_paths(ext):
         raise ImportError_(f"只能编辑 {('、'.join(editable_paths(ext)))}")

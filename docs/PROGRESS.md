@@ -155,13 +155,13 @@
 | B3.5 | 67 项 | 统计口径、四类清理、删除保留/不保留、tmp、HTTP API、页面渲染 | 通过 |
 | B4 | 85 项 | Store 前缀与持久化、Bus 通配与异常隔离、Service 调用与撤销、示例链路、拓扑 | 通过 |
 | B5 | 56 项 | 布局持久化、图标解析与负向用例、卡片范围、深链回退、删除扩展清位置 | 通过 |
-| B6 | 88 项 | 设置持久化、总开关快照恢复、禁用拦截、新建模板、编辑器备份回滚、备份内容与整份恢复、zip slip | 待真机 |
+| B6 | 94 项 | 设置持久化、总开关快照恢复、禁用拦截、新建模板、编辑器备份回滚、编辑页面、备份内容与整份恢复、zip slip | 待真机 |
 | B7 | 72 项 | 看门狗 504 / stopped / 不自动重载、总线与定时任务存活、no-store 覆盖、`app_webview` 体积与 200 MB 阈值、Kotlin 接线静态检查 | 待真机 |
-| **合计** | **368 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` | |
+| **合计** | **374 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` | |
 
 补充验证：
 
-- GitHub Actions（`.github/workflows/release.yml`）上同一套 368 项测试通过，APK 发布到
+- GitHub Actions（`.github/workflows/release.yml`）上同一套 374 项测试通过，APK 发布到
   `ci-latest` Release；构建后断言签名指纹与 `ci/debug.keystore` 一致。
 - 从 APK 解出 `.pyc`，用 CPython 3.10.9 复跑同一套测试，结果一致（确认打包内容与源码一致）。
 - Chromium 实测长按菜单、拖动排序、移除后恢复、跨扩展跳转，控制台无 JS 报错。

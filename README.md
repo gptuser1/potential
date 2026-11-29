@@ -65,7 +65,7 @@ python3.10 -m pip install requests   # 内核 httpclient 依赖
 python3.10 tests/test_b35.py         # 67 项：存储统计与清理
 python3.10 tests/test_b4.py          # 85 项：Store / Bus / Service / 拓扑
 python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 / 深链
-python3.10 tests/test_b6.py          # 88 项：管理 / 开关 / 新建 / 编辑器 / 备份
+python3.10 tests/test_b6.py          # 94 项：管理 / 开关 / 新建 / 编辑器 / 备份
 python3.10 tests/test_b7.py          # 72 项：看门狗 / stopped / 缓存口径 / 启动接线
 ```
 
@@ -103,7 +103,7 @@ docs/
   EXTENSIONS.md                        扩展开发指南：清单、ctx 接口、网页、示例
   TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
-tests/                                 沙箱端到端测试（368 项）
+tests/                                 沙箱端到端测试（374 项）
 tools/dev_server.py                    电脑上直接跑内核
 .github/workflows/release.yml          CI：测试 → 构建 → 发 Release
 ci/debug.keystore                      固定的 debug 签名（公开，保证覆盖安装）

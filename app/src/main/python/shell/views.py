@@ -609,7 +609,7 @@ function openMenu(id){
   rows.push('<div class="msep"></div>');
   rows.push(menuRow('置顶', '', `closeMenu();pin('${esc(id)}')`));
   rows.push(menuRow('从桌面移除', '', `closeMenu();hideExt('${esc(id)}')`));
-  rows.push(menuRow('编辑代码', 'main.py / 清单', `closeMenu();openEditor('${esc(id)}')`));
+  rows.push(menuRow('编辑代码', 'main.py / 页面 / 清单', `closeMenu();openEditor('${esc(id)}')`));
   rows.push(menuRow('管理扩展', '启停 / 权限 / 体积', 'closeMenu();openManage()'));
 
   rows.push('<div class="msep"></div>');

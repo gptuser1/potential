@@ -205,9 +205,23 @@ print("\n[3] 编辑器：读写、备份、回滚、路径限制")
 status, d = jcall("GET", "/api/exts/made/file?path=main.py")
 eq("读取 main.py 200", status, 200)
 check("内容含 setup", "def setup" in d["text"], d.get("text", "")[:80])
-eq("可编辑文件列表", d["files"], ["main.py", "manifest.json"])
+eq("可编辑文件列表", d["files"], ["main.py", "manifest.json", "web/index.html"])
 
 original = d["text"]
+
+status, d = jcall("GET", "/api/exts/made/file?path=web/index.html")
+eq("读取页面 200", status, 200)
+check("页面内容含模板", "新建扩展" in d["text"], d.get("text", "")[:80])
+
+page = "<!doctype html><html><body><h1>edited page</h1></body></html>\n"
+status, d = jcall(
+    "POST", "/api/exts/made/file", {"path": "web/index.html", "text": page}
+)
+eq("保存页面 200", status, 200)
+eq("保存页面后扩展运行", d["ext"]["state"], "running")
+status, html = textcall("GET", "/ext/made/")
+eq("页面请求 200", status, 200)
+check("页面内容已更新", "edited page" in html, html[:120])
 
 status, d = jcall(
     "POST",
@@ -228,7 +242,7 @@ status, d = jcall(
 eq("越界路径 400", status, 400)
 
 status, d = jcall(
-    "POST", "/api/exts/made/file", {"path": "web/index.html", "text": "x"}
+    "POST", "/api/exts/made/file", {"path": "web/app.js", "text": "x"}
 )
 eq("非白名单文件 400", status, 400)
 
