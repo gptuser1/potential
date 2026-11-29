@@ -889,7 +889,6 @@ function openMenu(id){
   rows.push(menuRow('置顶', '', `closeMenu();pin('${esc(id)}')`));
   rows.push(menuRow('从桌面移除', '', `closeMenu();hideExt('${esc(id)}')`));
   rows.push(menuRow('编辑代码', 'main.py / 页面 / 清单', `closeMenu();openEditor('${esc(id)}')`));
-  rows.push(menuRow('设置', '扩展 / 运行时 / 数据 / 关于', 'closeMenu();openManage()'));
 
   rows.push('<div class="msep"></div>');
   if(e.enabled){
