@@ -1,7 +1,7 @@
 # 交接文档
 
-> **一句话**：壳、运行时、能力面、通信、桌面、管理投放、稳定性与远端仓库都已经落地，当前版本 **0.7.0
-> （versionCode 9）**；B6 / B7 沙箱验证通过，下一批是 **B8 交付**（release 签名、示例、安装说明）。
+> **一句话**：壳、运行时、能力面、通信、桌面、管理投放、稳定性与远端仓库都已经落地，当前版本 **0.7.1
+> （versionCode 10）**；B6 / B7 沙箱验证通过，下一批是 **B8 交付**（release 签名、示例、安装说明）。
 >
 > 最后更新：2026-11-29 · 对应规格 `docs/SPEC.md` v0.14 · 任务表 `docs/TASKS.md`
 
@@ -174,7 +174,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - **手动触发**：Actions → `Build APK` → Run workflow。tag 留空会更新固定的
   `ci-latest` Release，下载地址始终是
   <https://github.com/gptuser1/potential/releases/tag/ci-latest>。
-- **打 tag**：`git tag v0.7.0 && git push origin v0.7.0`，生成同名 Release。
+- **打 tag**：`git tag v0.7.1 && git push origin v0.7.1`，生成同名 Release。
 
 每次先跑 449 项测试再构建，APK 与 `.sha256` 同时出现在 Release 和 run 页面的 Artifacts。
 CI 使用仓库里的 `ci/debug.keystore` 签名，与早期本地构建同签名，可以直接覆盖安装；

@@ -1,6 +1,6 @@
 # Potential 扩展开发指南
 
-适用版本：**0.7.0**（内核 `KERNEL_VERSION = 0.7.0`）
+适用版本：**0.7.1**（内核 `KERNEL_VERSION = 0.7.1`）
 
 Potential 是一个 Android 上的可编程应用容器。一个扩展就是一个目录：
 

@@ -1,6 +1,6 @@
 # 进度台账
 
-> 快照：2026-11-29 · 版本 **0.7.0**（versionCode 9）· 内核 `KERNEL_VERSION = 0.7.0`
+> 快照：2026-11-29 · 版本 **0.7.1**（versionCode 10）· 内核 `KERNEL_VERSION = 0.7.1`
 >
 > 这份文档记录「做到哪、验过什么、还欠什么」。需求以 `SPEC.md` 为准，任务拆分以
 > `TASKS.md` 为准；两者与本文冲突时，先改前两者，再回来更新这里。
@@ -203,8 +203,8 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | 0.7.0，versionCode 9 |
-| 内核版本 | `loader.KERNEL_VERSION = "0.7.0"` |
+| 版本 | 0.7.1，versionCode 10 |
+| 内核版本 | `loader.KERNEL_VERSION = "0.7.1"` |
 | debug APK | 约 15 MB（`app/build/outputs/apk/debug/app-debug.apk`） |
 | 内置扩展 | convert / counter / lab / pulse，均 1.0.0 |
 | Python 依赖 | requests 2.34.2、pillow 11.0.0（构建时解析，未锁版本） |
@@ -213,7 +213,7 @@
 | 下载 | <https://github.com/gptuser1/potential/releases/tag/ci-latest> |
 
 APK 与构建目录不入库；需要时按 `HANDOFF.md` §3 重建。版本历史未逐批打 tag，
-0.6.0 是 B6 交付时的版本号，0.7.0 是 B7。
+0.6.0 是 B6 交付时的版本号，0.7.0 是 B7，0.7.1 是远端扩展仓库。
 
 ---
 
