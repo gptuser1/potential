@@ -708,6 +708,7 @@ async function api(path, opt = {}) {
 | `Shell.back()` | 是 | 返回上一个 WebView（等价于系统返回） |
 | `Shell.version()` | 是 | 返回内核 / Python / 平台状态字符串 |
 | `Shell.pickZip()` | 否 | 桌面专用，扩展页调用无效 |
+| `Shell.pickMount()` | 否 | 桌面专用，发起目录授权，扩展页调用无效 |
 | `Shell.pickBackup()` | 否 | 桌面专用，扩展页调用无效 |
 | `Shell.restartKernel()` | 否 | 桌面专用，扩展页调用无效 |
 | `Shell.clearWebCache()` | 否 | 桌面专用，扩展页调用无效 |
