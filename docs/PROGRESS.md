@@ -111,6 +111,8 @@
 
 补充验证：
 
+- GitHub Actions（`.github/workflows/release.yml`）上同一套 208 项测试通过，APK 发布到
+  `ci-latest` Release；构建后断言签名指纹与 `ci/debug.keystore` 一致。
 - 从 APK 解出 `.pyc`，用 CPython 3.10.9 复跑同一套测试，结果一致（确认打包内容与源码一致）。
 - Chromium 实测长按菜单、拖动排序、移除后恢复、跨扩展跳转，控制台无 JS 报错。
 
@@ -126,6 +128,8 @@
 | 内置扩展 | convert / counter / lab / pulse，均 1.0.0 |
 | Python 依赖 | requests 2.34.2、pillow 11.0.0（构建时解析，未锁版本） |
 | 最低系统 | Android 8.0（API 26），arm64-v8a |
+| CI 构建 | `.github/workflows/release.yml`：手动触发或推 `v*` tag |
+| 下载 | <https://github.com/gptuser1/potential/releases/tag/ci-latest> |
 
 APK 与构建目录不入库；需要时按 `HANDOFF.md` §3 重建。版本历史未逐批打 tag，
 0.5.0 是 B5 交付时的版本号。

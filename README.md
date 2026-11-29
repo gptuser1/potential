@@ -60,9 +60,10 @@ export BUILD_PYTHON=/path/to/python3.10
 ### 回归测试
 
 ```bash
-python3.10 tests/test_b35.py    # 67 项：存储统计与清理
-python3.10 tests/test_b4.py     # 85 项：Store / Bus / Service / 拓扑
-python3.10 tests/test_b5.py     # 56 项：桌面布局 / 图标 / 卡片 / 深链
+python3.10 -m pip install requests   # 内核 httpclient 依赖
+python3.10 tests/test_b35.py         # 67 项：存储统计与清理
+python3.10 tests/test_b4.py          # 85 项：Store / Bus / Service / 拓扑
+python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 / 深链
 ```
 
 测试直接驱动 `server.dispatch`，不需要 Android 环境，失败时返回非 0。

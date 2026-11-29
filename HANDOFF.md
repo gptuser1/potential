@@ -142,9 +142,10 @@ python3.10 tools/dev_server.py --plugins ./plugins --data ./data
 ### 3.3 回归测试
 
 ```bash
-python3.10 tests/test_b35.py    # 67 项：存储统计与清理
-python3.10 tests/test_b4.py     # 85 项：Store / Bus / Service / 拓扑
-python3.10 tests/test_b5.py     # 56 项：桌面布局 / 图标 / 卡片 / 深链 / 删除
+python3.10 -m pip install requests   # 内核 httpclient 依赖；APK 内由 Chaquopy 打包
+python3.10 tests/test_b35.py         # 67 项：存储统计与清理
+python3.10 tests/test_b4.py          # 85 项：Store / Bus / Service / 拓扑
+python3.10 tests/test_b5.py          # 56 项：桌面布局 / 图标 / 卡片 / 深链 / 删除
 ```
 
 三个脚本都返回非 0 表示失败；用 `SRC=` / `ASSETS=` 可以指向解包后的 APK 验证 `.pyc`。
