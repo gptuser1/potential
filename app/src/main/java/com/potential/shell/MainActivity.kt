@@ -2,6 +2,7 @@ package com.potential.shell
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -25,6 +26,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -86,6 +89,28 @@ class MainActivity : AppCompatActivity() {
     private val pickBackup =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) restoreZip(uri)
+        }
+
+    /** WebView 里 <input type="file"> 的回调，选择结束或取消都要回传一次。 */
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+
+    private val pickFile =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val cb = fileChooserCallback
+            fileChooserCallback = null
+            if (cb == null) return@registerForActivityResult
+            val uris = if (result.resultCode == Activity.RESULT_OK) {
+                val clip = result.data?.clipData
+                val single = result.data?.data
+                when {
+                    clip != null -> Array(clip.itemCount) { clip.getItemAt(it).uri }
+                    single != null -> arrayOf(single)
+                    else -> emptyArray<Uri>()
+                }
+            } else {
+                null
+            }
+            cb.onReceiveValue(uris)
         }
 
     private val askNotify =
@@ -312,6 +337,39 @@ class MainActivity : AppCompatActivity() {
         override fun onConsoleMessage(m: ConsoleMessage): Boolean {
             Log.d("WebView", "${m.message()}  @${m.lineNumber()}")
             return true
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?
+        ): Boolean {
+            if (filePathCallback == null) return false
+            fileChooserCallback?.onReceiveValue(null)
+            fileChooserCallback = filePathCallback
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+                val mimes = fileChooserParams?.acceptTypes
+                    ?.map { it.trim() }
+                    ?.filter { it.contains("/") }
+                    .orEmpty()
+                if (mimes.isNotEmpty()) {
+                    putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
+                }
+            }
+            return try {
+                pickFile.launch(intent)
+                true
+            } catch (t: Throwable) {
+                Log.w(TAG, "open file chooser failed", t)
+                fileChooserCallback = null
+                filePathCallback.onReceiveValue(null)
+                false
+            }
         }
     }
 
