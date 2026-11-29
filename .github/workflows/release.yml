@@ -34,10 +34,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -45,7 +45,7 @@ jobs:
       # Chaquopy 的 pip 解析要求本机 CPython 与 APK 内的解释器同为 3.10。
       # 下面的 BUILD_PYTHON 把 Gradle 指向 setup-python 装好的那个解释器。
       - name: Set up Python 3.10
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.10"
 
@@ -81,7 +81,7 @@ jobs:
           test -d "$SDK_ROOT/build-tools/34.0.0"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
 
       # 用仓库里的固定 debug keystore，保证 CI 产物和之前的本地构建同签名，
       # 手机上可以直接覆盖安装、数据不丢。正式签名在 B8 单独做。
@@ -117,7 +117,7 @@ jobs:
           cat "$APK.sha256"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: potential-${{ steps.meta.outputs.version }}-${{ github.run_number }}
           path: |
