@@ -1,13 +1,19 @@
-"""内核设置：扩展总开关、单扩展禁用与少量运行时参数。
+"""内核设置：扩展总开关、单扩展禁用、运行时参数与桌面外观偏好。
 
-只放「影响内核行为」的开关，不放扩展自己的配置。写进 files/settings.json：
+只放「影响内核/桌面行为」的开关，不放扩展自己的配置。写进 files/settings.json：
 
     {"extensionsEnabled": true, "disabled": ["lab"], "pausedRunning": [],
-     "watchdogTimeout": 5, "cardRefresh": 15, "httpTimeout": 15}
+     "watchdogTimeout": 5, "cardRefresh": 15, "httpTimeout": 15,
+     "ui": {"theme": "dark", "view": "grid", "density": "normal",
+            "font": "normal", "accent": "#4C8DFF", "cards": true,
+            "collapsed": []}}
 
 pausedRunning 不是用户设置，是总开关关闭前正在运行的集合。关闭时内核会
 把所有扩展下线，重新打开时按这份快照恢复；否则 state.json 被清空，用户
 再打开总开关会发现「什么都没了」。
+
+ui 是桌面个性化偏好，只影响桌面壳（不影响扩展自己的页面）。它写进同一个
+settings.json，因此会被「备份与恢复」整份带走。
 """
 
 import json
@@ -26,6 +32,24 @@ TUNABLES = {
     "cardRefresh": (5, 600, 15),
     "httpTimeout": (5, 300, 15),
 }
+
+# 桌面外观偏好。取值用枚举而不是自由输入，避免前端拿到非法值把页面弄乱。
+UI_DEFAULT = {
+    "theme": "dark",      # dark | black（纯黑 AMOLED）
+    "view": "grid",       # grid | list
+    "density": "normal",  # compact | normal | loose
+    "font": "normal",     # small | normal | large
+    "accent": "#4C8DFF",  # 预设色板之一
+    "cards": True,        # 卡片区是否显示
+    "collapsed": [],      # 折叠起来的分组名
+}
+UI_CHOICES = {
+    "theme": ("dark", "black"),
+    "view": ("grid", "list"),
+    "density": ("compact", "normal", "loose"),
+    "font": ("small", "normal", "large"),
+}
+ACCENTS = ("#4C8DFF", "#3DDC84", "#FFB020", "#FF5C5C", "#A97BFF", "#00BCD4")
 
 
 def init(data_dir, log=None) -> dict:
@@ -63,6 +87,7 @@ def _load() -> None:
     }
     for key in TUNABLES:
         _data[key] = _clamp_tunable(key, raw.get(key))
+    _data["ui"] = _clean_ui(raw.get("ui"))
 
 
 def _ids(v) -> list:
@@ -101,6 +126,24 @@ def _clean_tunable(key, value):
     return number
 
 
+def _clean_ui(value):
+    """把任意输入洗成合法的 ui 字典：未知键丢弃、非法值回退默认。"""
+    raw = value if isinstance(value, dict) else {}
+    out = dict(UI_DEFAULT)
+    for key, choices in UI_CHOICES.items():
+        v = raw.get(key)
+        if v in choices:
+            out[key] = v
+    accent = raw.get("accent")
+    if isinstance(accent, str) and accent in ACCENTS:
+        out["accent"] = accent
+    cards = raw.get("cards")
+    if isinstance(cards, bool):
+        out["cards"] = cards
+    out["collapsed"] = _ids(raw.get("collapsed"))[:64]
+    return out
+
+
 def get() -> dict:
     """返回副本。调用方改返回值不会影响内核状态。"""
     with _lock:
@@ -111,6 +154,8 @@ def get() -> dict:
         }
         for key in TUNABLES:
             out[key] = _data[key]
+        out["ui"] = dict(_data["ui"])
+        out["ui"]["collapsed"] = list(_data["ui"]["collapsed"])
         return out
 
 
@@ -159,6 +204,21 @@ def set_tunables(values: dict) -> dict:
         return get()
 
 
+def set_ui(values: dict) -> dict:
+    """合并式更新外观偏好：只改传进来的键，其余保持不变。"""
+    if not isinstance(values, dict):
+        raise ValueError("ui 必须是对象")
+    unknown = set(values) - set(UI_DEFAULT)
+    if unknown:
+        raise ValueError(f"未知的 ui 项：{', '.join(sorted(unknown))}")
+    with _lock:
+        merged = dict(_data["ui"])
+        merged.update(values)
+        _data["ui"] = _clean_ui(merged)
+        _persist()
+        return get()
+
+
 def take_paused_running() -> list:
     """总开关重新打开时取走快照；取一次就清空，避免重复恢复。"""
     with _lock:
@@ -178,6 +238,7 @@ def _persist() -> None:
     }
     for key in TUNABLES:
         payload[key] = _data[key]
+    payload["ui"] = _data["ui"]
     try:
         tmp = _path.with_name("settings.json.tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")

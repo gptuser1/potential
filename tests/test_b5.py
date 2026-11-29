@@ -26,6 +26,7 @@ from shell import (  # noqa: E402
     platform,
     server,
     service as service_mod,
+    settings as settings_mod,
     store as store_mod,
 )
 
@@ -174,6 +175,7 @@ desktop.init(data)
 store_mod.init(data / "store.db", k.log)
 bus_mod.init(k.log)
 service_mod.init(k.log)
+settings_mod.init(str(data), log=k.log)
 
 
 def get(path, query=""):
@@ -197,6 +199,41 @@ eq("webby 的快捷方式有 3 条",
 r = post("/api/desktop", {"order": ["pulse", "counter", "webby", "lab"]})
 d = json.loads(r.body)
 eq("保存顺序生效", d["desktop"]["order"][:2], ["pulse", "counter"])
+
+print("\n[4b] 个性化 ui：默认值、合并、校验")
+d = json.loads(get("/api/exts").body)
+ui0 = d["settings"]["ui"]
+eq("主题默认深色", ui0["theme"], "dark")
+eq("视图默认宫格", ui0["view"], "grid")
+eq("强调色默认蓝", ui0["accent"], "#4C8DFF")
+check("ui 字段齐全",
+      all(k in ui0 for k in ("theme","view","density","font","accent","cards","collapsed")))
+
+r = post("/api/settings", {"ui": {"theme": "black", "view": "list", "accent": "#FFB020"}})
+eq("ui 保存成功", r.status, 200)
+ui1 = json.loads(r.body)["settings"]["ui"]
+eq("主题切到纯黑", ui1["theme"], "black")
+eq("视图切到列表", ui1["view"], "list")
+eq("强调色更新", ui1["accent"], "#FFB020")
+eq("未改项保持默认", ui1["font"], "normal")
+
+r = post("/api/settings", {"ui": {"density": "compact"}})
+ui2 = json.loads(r.body)["settings"]["ui"]
+eq("合并更新保留主题", ui2["theme"], "black")
+eq("密度更新", ui2["density"], "compact")
+
+r = post("/api/settings", {"ui": {"theme": "light", "accent": "#000000"}})
+ui3 = json.loads(r.body)["settings"]["ui"]
+eq("非法主题回退", ui3["theme"], "dark")
+eq("非法强调色回退", ui3["accent"], "#4C8DFF")
+
+r = post("/api/settings", {"ui": {"bogus": 1}})
+eq("未知 ui 项被拒", r.status, 400)
+
+html = get("/").body.decode("utf-8")
+check("设置根有个性化入口", "mgGo('pers')" in html)
+check("个性化页渲染函数存在", "function renderMgPers" in html)
+check("宫格/列表切换存在", "['grid','list'], ['宫格','列表']" in html)
 
 r = post("/api/desktop", {"hidden": ["lab"]})
 d = json.loads(r.body)

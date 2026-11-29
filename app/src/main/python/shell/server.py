@@ -156,6 +156,11 @@ def _api(method, parts, qs, body, headers) -> Response:
                     return error(400, str(e))
                 if "watchdogTimeout" in tunables:
                     watchdog.get().set_timeout(settings.get()["watchdogTimeout"])
+            if "ui" in body_json:
+                try:
+                    settings.set_ui(body_json["ui"])
+                except ValueError as e:
+                    return error(400, str(e))
             return json_response(_ext_payload(k))
         return error(405, "只支持 GET / POST")
 
@@ -471,6 +476,11 @@ def _ext_payload(k) -> dict:
         "watchdogTimeout": 5,
         "cardRefresh": 15,
         "httpTimeout": 15,
+        "ui": {
+            "theme": "dark", "view": "grid", "density": "normal",
+            "font": "normal", "accent": "#4C8DFF", "cards": True,
+            "collapsed": [],
+        },
     }
     disabled = set(conf["disabled"])
     for e in exts:

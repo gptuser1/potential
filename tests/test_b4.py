@@ -332,8 +332,8 @@ eq("pulse 的共享键被清", store_mod.get().get("pulse.last"), None)
 
 print("\n[11] 页面")
 html = server.dispatch("GET", "/", "", b"", {}).body.decode("utf-8")
-check("主页有拓扑入口", "showTopo()" in html)
-check("主页有拓扑面板", 'id="topo"' in html)
+check("设置里有拓扑二级页入口", "mgGo('topo')" in html)
+check("拓扑二级页渲染函数存在", "function mgTopoLoad" in html)
 check("存储页有共享分类", "共享" in html)
 
 shutil.rmtree(root, ignore_errors=True)

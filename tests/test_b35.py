@@ -188,8 +188,8 @@ eq("再删返回 404", resp.status, 404)
 
 print("\n[12] 页面渲染")
 html = server.dispatch("GET", "/", "", b"", {}).body.decode("utf-8")
-check("首页含存储入口", "showStore()" in html)
-check("首页含存储面板", 'id="store"' in html)
+check("设置里有存储二级页入口", "mgGo('store')" in html)
+check("存储二级页渲染函数存在", "function mgStoreLoad" in html)
 check("模板占位符全部替换",
       not any(t in html for t in ("__CSS__", "__JS__", "__VERSION__", "__PLUGINS_DIR__")))
 

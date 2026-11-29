@@ -442,6 +442,65 @@ pre{
   border-radius:10px;padding:9px 11px;font-size:11.5px;line-height:1.5;
   margin:0 0 12px;
 }
+
+/* ---------------------------------------------------------------- 个性化 */
+/* 主题：纯黑档只换深色变量，Kotlin 宿主不动。 */
+html[data-theme="black"]{
+  --bg:#000000;--panel:#0A0A0A;--panel2:#131313;--line:#202020;
+  --text:#F2F4F7;--dim:#828B96;
+}
+html[data-theme="black"] header{
+  background:linear-gradient(180deg,#000 74%,rgba(0,0,0,.88));
+}
+html[data-theme="black"] .title .more:active{background:#1A1A1A}
+
+/* 字号：只放大主要文本，布局尺寸保持不变。 */
+html[data-font="small"] body{font-size:13px}
+html[data-font="small"] .tn{font-size:11px}
+html[data-font="small"] .mrow,html[data-font="small"] .setrow{font-size:13px}
+html[data-font="large"] body{font-size:17px}
+html[data-font="large"] .tn{font-size:14px}
+html[data-font="large"] .mrow,html[data-font="large"] .setrow{font-size:16px}
+
+/* 密度：影响宫格列宽与图标尺寸。 */
+html[data-density="compact"] .grid{
+  grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:11px 0;
+}
+html[data-density="compact"] .ti{width:46px;height:46px;border-radius:13px;font-size:19px}
+html[data-density="loose"] .grid{
+  grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:22px 2px;
+}
+html[data-density="loose"] .ti{width:66px;height:66px;font-size:26px}
+
+/* 列表视图：与宫格共用 .tile DOM，只换排布。 */
+.grid.listview{grid-template-columns:1fr;gap:2px;padding:0}
+.grid.listview .tile{
+  flex-direction:row;align-items:center;gap:12px;
+  padding:9px 10px;border:1px solid transparent;border-radius:12px;min-height:56px;
+}
+.grid.listview .tile:active{border-color:var(--line)}
+.grid.listview .ti{width:42px;height:42px;border-radius:11px;font-size:18px;flex:0 0 auto}
+.grid.listview .tbody{flex:1;align-items:flex-start;width:auto}
+.grid.listview .tn{font-size:13.5px;text-align:left}
+.grid.listview .tsub{display:block;font-size:11px;color:var(--dim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.grid.listview .ti .x{left:-4px;top:-4px;width:18px;height:18px;font-size:12px;line-height:16px}
+.tbody{display:flex;flex-direction:column;align-items:center;min-width:0;width:100%}
+.tsub{display:none}
+.gh{cursor:pointer}
+.gh .gfold{font-style:normal;color:var(--dim);margin-left:6px;font-size:11px}
+.grid.folded{display:none}
+
+/* 分段选择 / 色板 */
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{padding:6px 12px;font-size:12.5px;border-radius:8px;
+  background:var(--panel2);border:1px solid var(--line);color:var(--dim)}
+.seg button.on{background:rgba(76,141,255,.14);border-color:var(--accent);
+  color:var(--accent)}
+.swatches{display:flex;gap:10px;flex-wrap:wrap;padding:2px 0}
+.swatches button{width:28px;height:28px;padding:0;border-radius:50%;
+  border:2px solid transparent;box-shadow:0 0 0 1px rgba(255,255,255,.08) inset}
+.swatches button.on{border-color:var(--text);transform:scale(1.08)}
 """
 
 
@@ -464,6 +523,33 @@ const BADGE_CLS = {running:'ok', error:'bad', invalid:'warn', stopped:'warn'};
 let DATA = window.__BOOT__ || {exts: [], desktop: {order: [], hidden: []}};
 let EDITING = false;
 let CARDS = [];
+
+/** 桌面外观偏好：只改桌面壳，不动扩展自己的页面。 */
+function uiCfg(){ return (DATA.settings || {}).ui || {}; }
+function applyUI(ui){
+  ui = ui || {};
+  const root = document.documentElement;
+  root.setAttribute('data-theme', ui.theme === 'black' ? 'black' : 'dark');
+  root.setAttribute('data-view', ui.view === 'list' ? 'list' : 'grid');
+  root.setAttribute('data-density',
+    ['compact','normal','loose'].includes(ui.density) ? ui.density : 'normal');
+  root.setAttribute('data-font',
+    ['small','normal','large'].includes(ui.font) ? ui.font : 'normal');
+  const accent = ui.accent || '#4C8DFF';
+  root.style.setProperty('--accent', accent);
+  root.style.setProperty('--accent-soft', rgba(accent, .14));
+}
+applyUI(uiCfg());
+
+async function saveUI(patch){
+  try{
+    const d = await post('/api/settings', {ui: patch});
+    DATA = {...DATA, ...d};
+    applyUI(uiCfg());
+    render();
+    return true;
+  }catch(e){ toast('保存外观失败：' + e.message, 3000); return false; }
+}
 
 function fmt(n){
   n = Number(n) || 0;
@@ -515,6 +601,10 @@ function tile(e){
   const color = e.color || '#4C8DFF';
   const initial = (e.name || e.id).trim().slice(0, 1).toUpperCase();
   const dotCls = DOT_CLS[e.state] || '';
+  const st = STATE_TXT[e.state] || '';
+  const detail = [e.version ? 'v' + e.version : '', st].filter(Boolean).join(' · ');
+  const desc = (e.description || '').trim();
+  const sub = desc || detail;
   return `<button class="tile ${e.enabled ? '' : 'off'}" data-id="${esc(e.id)}">
     <div class="ti" style="background:${rgba(color,.14)};color:${color}">
       <span>${esc(initial)}</span>
@@ -522,7 +612,10 @@ function tile(e){
       <i class="dot ${dotCls ? 'on ' + dotCls : ''}"></i>
       <i class="x">×</i>
     </div>
-    <div class="tn">${esc(e.name || e.id)}</div>
+    <div class="tbody">
+      <div class="tn">${esc(e.name || e.id)}</div>
+      <div class="tsub">${esc(sub)}</div>
+    </div>
   </button>`;
 }
 
@@ -561,13 +654,33 @@ function render(){
 
   const gs = groups(list);
   const single = gs.length === 1 && !gs[0].name;
+  const ui = uiCfg();
+  const listMode = ui.view === 'list';
+  const folded = ui.collapsed || [];
 
-  $('#desk').innerHTML = gs.map(g => `
-    ${single ? '' : `<div class="gh"><span>${esc(g.name || '其他')}</span></div>`}
-    <div class="grid">${g.items.map(tile).join('')}</div>
-  `).join('');
+  $('#desk').innerHTML = gs.map(g => {
+    const gname = g.name || '其他';
+    const isFold = folded.includes(gname);
+    return `${single ? '' : `<div class="gh" data-g="${esc(gname)}"
+        onclick="toggleGroup(this.dataset.g)"><span>${esc(gname)}</span>
+        <em class="gfold">${isFold ? '展开 ▾' : '收起 ▴'}</em></div>`}
+    <div class="grid${listMode ? ' listview' : ''}${isFold ? ' folded' : ''}">${
+      g.items.map(tile).join('')}</div>`;
+  }).join('');
+
+  // 卡片区开关
+  const cardBox = $('#cards');
+  if(cardBox) cardBox.style.display = ui.cards === false ? 'none' : '';
 
   bindGrid();
+}
+
+/** 折叠/展开一个分组，状态写进 ui.collapsed 随备份保存。 */
+function toggleGroup(name){
+  const cur = [...(uiCfg().collapsed || [])];
+  const i = cur.indexOf(name);
+  if(i >= 0) cur.splice(i, 1); else cur.push(name);
+  saveUI({collapsed: cur});
 }
 
 // ---------------------------------------------------------------- 桌面交互
@@ -764,36 +877,10 @@ function openMenu(id){
 
 function closeMenu(){ $('#menu').classList.remove('on'); }
 
+/** 右上角只做一件事：进设置。其余能力已归位到设置各级页面。 */
 function openMain(){
-  const hidden = DATA.desktop.hidden || [];
-  const rows = [
-    menuRow('设置', '扩展 / 运行时 / 数据 / 关于', 'closeMenu();openManage()'),
-    menuRow('创建扩展', '按步骤填清单、代码与页面', 'closeMenu();openWizard()'),
-    menuRow('扩展仓库', '从远端获取 / 更新扩展', 'closeMenu();openRepo()'),
-    '<div class="msep"></div>',
-    menuRow('导入 zip', '', 'closeMenu();doImport()'),
-    menuRow('重扫', '', 'closeMenu();refresh()'),
-    '<div class="msep"></div>',
-    menuRow('存储', '占用与清理', 'closeMenu();showStore()'),
-    menuRow('通信拓扑', '服务与订阅', 'closeMenu();showTopo()'),
-    '<div class="msep"></div>',
-    menuRow('重启运行时', '重建内核与扩展', 'closeMenu();restartRuntime()'),
-    '<div class="msep"></div>',
-    menuRow(EDITING ? '完成编辑' : '编辑桌面', '拖动排序、移除图标',
-      `closeMenu();toggleEdit(${EDITING ? 'false' : 'true'})`),
-  ];
-  if(hidden.length){
-    rows.push('<div class="msep"></div>');
-    rows.push(`<div class="snote" style="padding:2px 18px 4px">已隐藏</div>`);
-    hidden.forEach(id => {
-      const e = DATA.exts.find(x => x.id === id);
-      if(e) rows.push(menuRow(e.name || id, '点一下恢复',
-        `closeMenu();restore('${esc(id)}')`));
-    });
-  }
-  $('#menuTitle').textContent = 'Potential';
-  $('#menuBody').innerHTML = rows.join('');
-  $('#menu').classList.add('on');
+  closeMenu();
+  openManage();
 }
 
 function closeMain(){ $('#menu').classList.remove('on'); }
@@ -886,6 +973,7 @@ async function load(){
     ]);
     if(!ext) throw new Error('内核没有响应');
     DATA = {...ext, ...state};
+    applyUI(uiCfg());
     render();
     refreshCards();
   }catch(e){ toast('读取失败：' + e.message, 3200); }
@@ -993,7 +1081,7 @@ let MSUB = null;                    // 设置子页；null 是根目录
 
 const MSUB_TITLE = {
   exts: '管理扩展', kernel: '内核参数', store: '存储',
-  backup: '备份与恢复', about: '关于',
+  backup: '备份与恢复', about: '关于', pers: '个性化', topo: '通信拓扑',
 };
 
 function openManage(){
@@ -1073,6 +1161,8 @@ function renderManage(){
   if(MSUB === 'kernel') return renderMgKernel(conf);
   if(MSUB === 'store') return mgStoreLoad();
   if(MSUB === 'backup') return renderMgBackup();
+  if(MSUB === 'pers') return renderMgPers(conf);
+  if(MSUB === 'topo') return mgTopoLoad();
   if(MSUB === 'about') return renderMgAbout(conf);
   renderMgRoot(conf);
 }
@@ -1087,10 +1177,17 @@ function renderMgRoot(conf){
         `${list.length} 个 · ${running} 运行中`, "mgGo('exts')"),
       setRow('＋', '创建扩展', '按步骤填清单、代码与页面', '', 'openWizard()'),
       setRow('⇣', '扩展仓库', '从远端获取与更新扩展', '', 'openRepo()'),
+      setRow('⤒', '导入 zip', '从本地文件安装一个扩展', '', 'doImport()'),
+      setRow('↻', '重新扫描', '刷新插件目录里的扩展列表', '', 'refresh(this)'),
     ]),
     setGroup('运行时', [
-      setRow('⚙', '内核参数', '看门狗 / HTTP 超时 / 卡片刷新 / 重启与缓存',
+      setRow('⚙', '内核参数', '看门狗 / HTTP 超时 / 重启与缓存',
         `看门狗 ${conf.watchdogTimeout || 5}s`, "mgGo('kernel')"),
+      setRow('⇄', '通信拓扑', '服务、订阅与共享存储', '', "mgGo('topo')"),
+    ]),
+    setGroup('个性化', [
+      setRow('◈', '外观与桌面', '主题 / 视图 / 图标密度 / 字体 / 分组',
+        persSummary(), "mgGo('pers')"),
     ]),
     setGroup('数据', [
       setRow('▤', '存储', '代码、数据、日志与缓存占用',
@@ -1105,6 +1202,140 @@ function renderMgRoot(conf){
   $('#manageBody').innerHTML = groups.join('') +
     `<div class="snote" style="margin-top:16px">扩展在自己的 Python 环境里执行，
       装之前确认来源可信；总开关与禁用状态跨重启保留。</div>`;
+}
+
+// ---------------------------------------------------------------- 二级页：个性化
+
+function persSummary(){
+  const ui = uiCfg();
+  const theme = ui.theme === 'black' ? '纯黑' : '深色';
+  const view = ui.view === 'list' ? '列表' : '宫格';
+  return `${theme} · ${view}`;
+}
+
+function segRow(label, note, key, choices, labels){
+  const cur = uiCfg()[key] || choices[0];
+  return `<div class="srow">
+    <div class="shd"><b>${esc(label)}</b><span></span></div>
+    <div class="smeta">${esc(note)}</div>
+    <div class="seg">${choices.map((v, i) =>
+      `<button class="${v === cur ? 'on' : ''}"
+        onclick="pickUI('${key}','${v}',this)">${esc(labels[i])}</button>`
+    ).join('')}</div>
+  </div>`;
+}
+
+function renderMgPers(conf){
+  const ui = uiCfg();
+  const hidden = DATA.desktop.hidden || [];
+  const accents = [
+    ['#4C8DFF','蓝'],['#3DDC84','绿'],['#FFB020','橙'],
+    ['#FF5C5C','红'],['#A97BFF','紫'],['#00BCD4','青'],
+  ];
+  const swatches = accents.map(([c, n]) =>
+    `<button style="background:${c}" title="${n}" class="${c === ui.accent ? 'on' : ''}"
+      onclick="pickUI('accent','${c}',this)"></button>`).join('');
+  const groupsList = [...new Set((DATA.exts || []).map(e =>
+    (e.desktop && e.desktop.group) || ''))];
+  const folded = ui.collapsed || [];
+
+  $('#manageBody').innerHTML = `
+    <div class="sh"><span>外观</span><em>只影响桌面，不改扩展页面</em></div>
+    ${segRow('主题', '深色为默认，纯黑更适合 OLED 省电', 'theme',
+      ['dark','black'], ['深色','纯黑'])}
+    ${segRow('视图', '宫格看图标，列表看名称与描述', 'view',
+      ['grid','list'], ['宫格','列表'])}
+    ${segRow('图标密度', '只影响宫格视图', 'density',
+      ['compact','normal','loose'], ['紧凑','标准','宽松'])}
+    ${segRow('字体大小', '放大主要文字，布局尺寸不变', 'font',
+      ['small','normal','large'], ['小','标准','大'])}
+    <div class="srow">
+      <div class="shd"><b>强调色</b><span>${esc(ui.accent || '')}</span></div>
+      <div class="smeta">按钮、链接与选中态的颜色</div>
+      <div class="swatches">${swatches}</div>
+    </div>
+
+    <div class="sh"><span>桌面</span><em>布局与可见性</em></div>
+    <div class="srow">
+      <div class="shd"><b>卡片区</b><span>${ui.cards === false ? '已隐藏' : '显示中'}</span></div>
+      <div class="smeta">桌面下方的扩展数值卡片</div>
+      <div class="seg">
+        <button class="${ui.cards !== false ? 'on' : ''}"
+          onclick="pickUI('cards',true,this)">显示</button>
+        <button class="${ui.cards === false ? 'on' : ''}"
+          onclick="pickUI('cards',false,this)">隐藏</button>
+      </div>
+    </div>
+    ${groupsList.length ? `<div class="srow">
+      <div class="shd"><b>分组折叠</b><span>${folded.length} 组已收起</span></div>
+      <div class="smeta">收起的分组在桌面上只显示标题</div>
+      <div class="seg">${groupsList.map(g => {
+        const name = g || '其他';
+        return `<button class="${folded.includes(name) ? 'on' : ''}"
+          onclick="toggleGroupFromSetting('${esc(name)}',this)">${esc(name)}</button>`;
+      }).join('')}</div>
+    </div>` : ''}
+    <div class="srow">
+      <div class="shd"><b>编辑桌面</b><span>拖动排序、移除图标</span></div>
+      <div class="smeta">进入编辑态后点图标左上角 × 移除，拖动调整顺序</div>
+      <div class="sacts">
+        <button onclick="closeManage();toggleEdit(true)">开始编辑</button>
+      </div>
+    </div>
+    ${hidden.length ? `<div class="srow">
+      <div class="shd"><b>已隐藏的图标</b><span>${hidden.length} 个</span></div>
+      <div class="smeta">点一下放回桌面</div>
+      <div class="seg">${hidden.map(id => {
+        const e = DATA.exts.find(x => x.id === id);
+        return `<button onclick="restoreFromSetting('${esc(id)}',this)">${
+          esc((e && e.name) || id)}</button>`;
+      }).join('')}</div>
+    </div>` : ''}
+
+    <div class="sh"><span>卡片刷新</span><em>桌面轮询间隔</em></div>
+    <div class="srow">
+      <div class="shd"><b>刷新间隔</b><span>秒</span></div>
+      <div class="smeta">多久读一次扩展卡片数值；太短会增加耗电</div>
+      <div class="sacts">
+        <input class="knum" id="psCard" type="number" min="5" max="600"
+          value="${conf.cardRefresh || 15}" style="width:88px">
+        <button onclick="saveCardRefresh(this)">保存</button>
+      </div>
+    </div>
+    <div class="snote">外观偏好写进设置文件，会随「备份与恢复」一起迁移；
+      扩展自己的页面不受影响。</div>
+  `;
+}
+
+/** 设置里的分段/色板选择：写后端 → 应用 → 重绘设置页保持选中态。 */
+async function pickUI(key, value, btn){
+  if(btn && key !== 'collapsed') btn.parentElement.querySelectorAll('button')
+    .forEach(b => b.classList.remove('on'));
+  if(btn) btn.classList.add('on');
+  const ok = await saveUI({[key]: value});
+  if(!ok) renderManage();
+}
+
+function toggleGroupFromSetting(name, btn){
+  btn.classList.toggle('on');
+  toggleGroup(name);
+}
+
+async function restoreFromSetting(id, btn){
+  await restore(id);
+  renderManage();
+}
+
+async function saveCardRefresh(btn){
+  const v = Number($('#psCard').value);
+  btn && (btn.disabled = true);
+  try{
+    const d = await post('/api/settings', {cardRefresh: v});
+    DATA = {...DATA, ...d};
+    if(window.__applyKernelSettings) window.__applyKernelSettings(d.settings);
+    toast('卡片刷新间隔已保存');
+  }catch(e){ toast('保存失败：' + e.message); }
+  finally{ btn && (btn.disabled = false); }
 }
 
 // ---------------------------------------------------------------- 二级页：扩展
@@ -1178,7 +1409,8 @@ function renderMgKernel(conf){
     <div class="sh"><span>运行时调优</span><em>立即生效</em></div>
     <div class="srow">
       <div class="shd"><b>内核参数</b><span>秒</span></div>
-      <div class="smeta">看门狗限制单次扩展调用；HTTP 为出站读取超时；卡片刷新控制桌面轮询。</div>
+      <div class="smeta">看门狗限制单次扩展调用；HTTP 为出站读取超时。
+        卡片刷新间隔在「个性化」里设置。</div>
       <div class="ksgrid">
         <label>看门狗
           <input class="knum" id="ksWatchdog" type="number" min="2" max="120"
@@ -1187,10 +1419,6 @@ function renderMgKernel(conf){
         <label>HTTP 读取
           <input class="knum" id="ksHttp" type="number" min="5" max="300"
             value="${conf.httpTimeout || 15}">
-        </label>
-        <label>卡片刷新
-          <input class="knum" id="ksCard" type="number" min="5" max="600"
-            value="${conf.cardRefresh || 15}">
         </label>
       </div>
       <div class="sacts">
@@ -1233,10 +1461,9 @@ async function mgStoreLoad(){
   }
 }
 
-/** 存储页在设置里和独立面板里共用，刷新时看当前打开的是哪个。 */
+/** 存储页只在设置里，清理操作后重绘当前打开的页面。 */
 function refreshStorage(){
   if($('#manage').classList.contains('on') && MSUB === 'store') return mgStoreLoad();
-  return storeLoad();
 }
 
 // ---------------------------------------------------------------- 二级页：备份
@@ -1349,7 +1576,6 @@ async function saveKernelSettings(btn){
   const payload = {
     watchdogTimeout: Number($('#ksWatchdog').value),
     httpTimeout: Number($('#ksHttp').value),
-    cardRefresh: Number($('#ksCard').value),
   };
   btn && (btn.disabled = true);
   try{
@@ -1425,7 +1651,6 @@ function clearWebview(btn){
 /** Kotlin 清完缓存后回调。重新拉一次数据，体积行才会归零。 */
 window.__webCacheCleared = function(d){
   if(d) toast(`已清 WebView 缓存，释放 ${fmt(d.freed)}`, 2800);
-  if($('#store').classList.contains('on')) storeLoad();
   if($('#manage').classList.contains('on')) manageLoad();
 };
 
@@ -2071,18 +2296,6 @@ window.__restoreResult = handleRestore;
 
 // ---------------------------------------------------------------- 存储
 
-function showStore(){ $('#store').classList.add('on'); storeLoad(); }
-function closeStore(){ $('#store').classList.remove('on'); }
-
-async function storeLoad(btn){
-  btn && (btn.disabled = true);
-  const el = $('#storeBody');
-  if(!el.innerHTML.trim()) el.innerHTML = '<div class="snote">统计中…</div>';
-  try{ renderStore(await api('/api/storage')); }
-  catch(e){ el.innerHTML = `<div class="snote">读取失败：${esc(e.message)}</div>`; }
-  finally{ btn && (btn.disabled = false); }
-}
-
 /** 破坏性操作要点两下：第一次只把按钮文字换成确认语，3.5 秒内再点才执行。 */
 function confirmAct(btn, label, fn){
   if(btn.dataset.armed === '1'){
@@ -2167,7 +2380,7 @@ function renderStore(d, sel){
 
   const disk = d.disk && d.disk.free ? `可用 ${fmt(d.disk.free)} / 共 ${fmt(d.disk.total)}` : '';
 
-  $(sel || '#storeBody').innerHTML = `
+  $(sel || '#manageBody').innerHTML = `
     <div class="stot"><b>${fmt(d.total)}</b><span>${disk}</span></div>
     <div class="sparts">
       <span>代码 ${fmt(parts.code)}</span>
@@ -2226,19 +2439,20 @@ async function delExt(id){
 
 // ---------------------------------------------------------------- 拓扑
 
-function showTopo(){ $('#topo').classList.add('on'); topoLoad(); }
-function closeTopo(){ $('#topo').classList.remove('on'); }
-
-async function topoLoad(btn){
-  btn && (btn.disabled = true);
-  const el = $('#topoBody');
-  if(!el.innerHTML.trim()) el.innerHTML = '<div class="snote">读取中…</div>';
-  try{ renderTopo(await api('/api/topology')); }
-  catch(e){ el.innerHTML = `<div class="snote">读取失败：${esc(e.message)}</div>`; }
-  finally{ btn && (btn.disabled = false); }
+/** 通信拓扑在设置里作为二级页加载。 */
+async function mgTopoLoad(){
+  const el = $('#manageBody');
+  el.innerHTML = '<div class="snote">读取中…</div>';
+  try{
+    const d = await api('/api/topology');
+    if(MSUB !== 'topo') return;
+    renderTopo(d, '#manageBody');
+  }catch(e){
+    if(MSUB === 'topo') el.innerHTML = `<div class="snote">读取失败：${esc(e.message)}</div>`;
+  }
 }
 
-function renderTopo(d){
+function renderTopo(d, sel){
   const svc = d.services || [];
   const subs = d.subscriptions || [];
   const st = d.store || {};
@@ -2264,7 +2478,7 @@ function renderTopo(d){
       <div class="shd"><b>${esc(x.owner)}</b><span>${x.keys} 个 · ${fmt(x.bytes)}</span></div>
     </div>`).join('') : '<div class="snote">暂无共享数据。</div>';
 
-  $('#topoBody').innerHTML = `
+  $(sel || '#manageBody').innerHTML = `
     <div class="stot"><b>${svc.length}</b><span>个服务 · ${subCount} 条订阅</span></div>
     <div class="sparts">
       <span>发布 ${b.published || 0}</span>
@@ -2347,28 +2561,6 @@ _HEAD = """<!doctype html>
       <button class="ghost" onclick="closeLog()">关闭</button>
     </div>
     <pre id="logBody"></pre>
-  </div>
-</div>
-
-<div class="sheet" id="store" onclick="if(event.target===this)closeStore()">
-  <div class="panel">
-    <div class="ph">
-      <b>存储</b>
-      <button class="ghost" onclick="storeLoad(this)">刷新</button>
-      <button class="ghost" onclick="closeStore()">关闭</button>
-    </div>
-    <div class="sbody" id="storeBody"></div>
-  </div>
-</div>
-
-<div class="sheet" id="topo" onclick="if(event.target===this)closeTopo()">
-  <div class="panel">
-    <div class="ph">
-      <b>通信拓扑</b>
-      <button class="ghost" onclick="topoLoad(this)">刷新</button>
-      <button class="ghost" onclick="closeTopo()">关闭</button>
-    </div>
-    <div class="sbody" id="topoBody"></div>
   </div>
 </div>
 
