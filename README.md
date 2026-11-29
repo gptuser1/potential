@@ -21,6 +21,9 @@
 调用级看门狗与 stopped 状态、进程级重启、WebView 缓存清理、原生启动图与冷启动日志、
 远端扩展仓库（清单、线路选择与回退、按需下载、配置与缓存）。
 
+WebView 容器已补齐文件选择、下载、`window.open` / `target="_blank"`、HTML5 视频全屏、
+`mailto:` / `tel:` 等外部协议、渲染进程崩溃恢复与 HTTP 5xx 错误页。
+
 未开始：release 签名、示例扩展收尾与安装说明（B8）。
 详见 [docs/PROGRESS.md](docs/PROGRESS.md)。
 
@@ -98,7 +101,8 @@ https://github.com/gptuser1/potential-extensions
 仓库根 `index.json` 列出每个扩展的 `id / version / path / files`；App 只下载你选中的扩展
 在 `files` 里列出的文件。更新线路可在「扩展仓库」里选择：自动（默认直连优先）、
 直连 GitHub、jsDelivr 或某个内置镜像；自动模式失败后才依次回退。
-也可以自定义镜像前缀或含 `{url}` 的模板。
+也可以自定义镜像前缀或含 `{url}` 的模板。面板会显示本次实际使用的来源；
+jsDelivr 可能有 CDN 缓存延迟，确认要最新清单时选「直连 GitHub」。
 仓库格式与镜像说明见 [docs/EXTENSIONS.md](docs/EXTENSIONS.md#12-发布到远端仓库)。
 
 ## 目录结构
