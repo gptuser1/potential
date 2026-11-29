@@ -298,6 +298,81 @@ pre{
 .mgacts button{padding:5px 10px;font-size:12px;border-radius:8px}
 .mgacts .danger{margin-left:auto}
 .bkbox{margin-top:8px}
+
+/* 设置：根目录分组列表 + 二级页 */
+.sethead{
+  font-size:11.5px;color:var(--dim);letter-spacing:.4px;
+  margin:20px 6px 7px;
+}
+.sethead:first-child{margin-top:4px}
+.setgrp{
+  background:var(--panel);border:1px solid var(--line);
+  border-radius:13px;overflow:hidden;
+}
+.setrow{
+  display:flex;align-items:center;gap:12px;width:100%;
+  background:none;border:none;border-radius:0;text-align:left;
+  padding:12px 14px;color:var(--text);
+}
+.setrow + .setrow{border-top:1px solid var(--line)}
+.setrow:active{background:#1B2129}
+.setrow .sic{
+  width:30px;height:30px;border-radius:9px;flex:0 0 auto;
+  display:grid;place-items:center;font-size:15px;
+  background:rgba(76,141,255,.12);color:var(--accent);
+}
+.setrow .sl{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.setrow .sl b{font-size:14.5px;font-weight:550}
+.setrow .sl small{
+  color:var(--dim);font-size:11.5px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.setrow .sv{
+  color:var(--dim);font-size:12px;max-width:38%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.setrow .chev{color:#4B535C;font-size:17px;line-height:1;flex:0 0 auto}
+
+/* 关于 */
+.abhero{
+  display:flex;flex-direction:column;align-items:center;text-align:center;
+  padding:22px 0 6px;
+}
+.ablogo{
+  width:72px;height:72px;border-radius:20px;
+  display:grid;place-items:center;
+  font-size:34px;font-weight:700;color:#9CC0FF;
+  background:linear-gradient(160deg,rgba(76,141,255,.28),rgba(76,141,255,.07));
+  border:1px solid rgba(76,141,255,.35);
+  box-shadow:0 12px 36px rgba(76,141,255,.16);
+}
+.abname{font-size:22px;font-weight:650;letter-spacing:.3px;margin-top:14px}
+.abver{color:var(--dim);font-size:12px;margin-top:4px;
+  font-variant-numeric:tabular-nums}
+.abdesc{
+  color:var(--dim);font-size:12.5px;line-height:1.7;
+  margin:14px 4px 0;text-align:left;
+}
+.ablist{
+  margin-top:16px;background:var(--panel);border:1px solid var(--line);
+  border-radius:13px;overflow:hidden;
+}
+.abkv{display:flex;align-items:baseline;gap:14px;padding:11px 14px;font-size:13px}
+.abkv + .abkv{border-top:1px solid var(--line)}
+.abkv span{color:var(--dim);flex:0 0 auto}
+.abkv b{
+  margin-left:auto;font-weight:500;text-align:right;
+  font-variant-numeric:tabular-nums;word-break:break-word;
+}
+.abfoot{display:flex;gap:8px;margin-top:16px}
+.abfoot a{
+  flex:1;text-align:center;padding:10px;border-radius:10px;
+  background:var(--panel2);border:1px solid var(--line);
+  color:var(--text);font-size:13px;
+}
+.abfoot a:active{background:#232B34}
+
 .edwrap{display:flex;flex-direction:column;flex:1;min-height:0}
 .edtabs{display:flex;gap:6px;padding:10px 16px 0;flex-wrap:wrap}
 .edtabs button{padding:5px 11px;font-size:12.5px;border-radius:8px}
@@ -664,7 +739,7 @@ function openMenu(id){
   rows.push(menuRow('置顶', '', `closeMenu();pin('${esc(id)}')`));
   rows.push(menuRow('从桌面移除', '', `closeMenu();hideExt('${esc(id)}')`));
   rows.push(menuRow('编辑代码', 'main.py / 页面 / 清单', `closeMenu();openEditor('${esc(id)}')`));
-  rows.push(menuRow('管理扩展', '启停 / 权限 / 体积', 'closeMenu();openManage()'));
+  rows.push(menuRow('设置', '扩展 / 运行时 / 数据 / 关于', 'closeMenu();openManage()'));
 
   rows.push('<div class="msep"></div>');
   if(e.enabled){
@@ -692,7 +767,7 @@ function closeMenu(){ $('#menu').classList.remove('on'); }
 function openMain(){
   const hidden = DATA.desktop.hidden || [];
   const rows = [
-    menuRow('管理扩展', '启停 / 权限 / 体积 / 备份', 'closeMenu();openManage()'),
+    menuRow('设置', '扩展 / 运行时 / 数据 / 关于', 'closeMenu();openManage()'),
     menuRow('创建扩展', '按步骤填清单、代码与页面', 'closeMenu();openWizard()'),
     menuRow('扩展仓库', '从远端获取 / 更新扩展', 'closeMenu();openRepo()'),
     '<div class="msep"></div>',
@@ -913,13 +988,32 @@ window.__importResult = async function(d){
 
 // ---------------------------------------------------------------- 管理页
 
-let MANAGE = {sort: 'size', usage: {}, webview: {bytes: 0}};
+let MANAGE = {sort: 'size', usage: {}, webview: {bytes: 0}, storage: null};
+let MSUB = null;                    // 设置子页；null 是根目录
+
+const MSUB_TITLE = {
+  exts: '管理扩展', kernel: '内核参数', store: '存储',
+  backup: '备份与恢复', about: '关于',
+};
 
 function openManage(){
+  MSUB = null;
   $('#manage').classList.add('on');
+  $('#manageBody').scrollTop = 0;
   manageLoad();
 }
 function closeManage(){ $('#manage').classList.remove('on'); }
+
+function mgGo(sub){
+  MSUB = sub;
+  renderManage();
+  $('#manageBody').scrollTop = 0;
+}
+function mgBack(){
+  MSUB = null;
+  renderManage();
+  $('#manageBody').scrollTop = 0;
+}
 
 async function manageLoad(btn){
   btn && (btn.disabled = true);
@@ -932,6 +1026,7 @@ async function manageLoad(btn){
     (st.exts || []).forEach(x => { usage[x.id] = x; });
     MANAGE.usage = usage;
     MANAGE.webview = st.webview || {bytes: 0};
+    MANAGE.storage = st;
     render();
     renderManage();
   }catch(e){
@@ -949,11 +1044,72 @@ function mgBadge(e){
   return [STATE_TXT[e.state] || e.state, BADGE_CLS[e.state] || ''];
 }
 
+// ---------------------------------------------------------------- 设置根目录
+
+function setRow(icon, label, note, value, code){
+  return `<button class="setrow" onclick="${code}">
+    <span class="sic">${icon}</span>
+    <span class="sl"><b>${esc(label)}</b>${
+      note ? `<small>${esc(note)}</small>` : ''}</span>
+    ${value ? `<span class="sv">${esc(value)}</span>` : ''}
+    <span class="chev">›</span>
+  </button>`;
+}
+
+function setGroup(title, rows){
+  return `<div class="sethead">${esc(title)}</div>
+    <div class="setgrp">${rows.join('')}</div>`;
+}
+
 function renderManage(){
   const conf = DATA.settings || {
     extensionsEnabled: true, disabled: [],
     watchdogTimeout: 5, httpTimeout: 15, cardRefresh: 15,
   };
+  $('#mgTitle').textContent = MSUB ? (MSUB_TITLE[MSUB] || '设置') : '设置';
+  $('#mgBack').style.display = MSUB ? '' : 'none';
+
+  if(MSUB === 'exts') return renderMgExts(conf);
+  if(MSUB === 'kernel') return renderMgKernel(conf);
+  if(MSUB === 'store') return mgStoreLoad();
+  if(MSUB === 'backup') return renderMgBackup();
+  if(MSUB === 'about') return renderMgAbout(conf);
+  renderMgRoot(conf);
+}
+
+function renderMgRoot(conf){
+  const list = DATA.exts || [];
+  const running = list.filter(e => e.enabled && e.state === 'running').length;
+  const total = (MANAGE.storage || {}).total || 0;
+  const groups = [
+    setGroup('扩展', [
+      setRow('▦', '管理扩展', '启停、权限、体积与删除',
+        `${list.length} 个 · ${running} 运行中`, "mgGo('exts')"),
+      setRow('＋', '创建扩展', '按步骤填清单、代码与页面', '', 'openWizard()'),
+      setRow('⇣', '扩展仓库', '从远端获取与更新扩展', '', 'openRepo()'),
+    ]),
+    setGroup('运行时', [
+      setRow('⚙', '内核参数', '看门狗 / HTTP 超时 / 卡片刷新 / 重启与缓存',
+        `看门狗 ${conf.watchdogTimeout || 5}s`, "mgGo('kernel')"),
+    ]),
+    setGroup('数据', [
+      setRow('▤', '存储', '代码、数据、日志与缓存占用',
+        total ? fmt(total) : '', "mgGo('store')"),
+      setRow('⤓', '备份与恢复', '全量备份、整份恢复、换机迁移', '', "mgGo('backup')"),
+    ]),
+    setGroup('关于', [
+      setRow('ⓘ', '关于 Potential', '程序信息、版本与运行环境',
+        `v${DATA.kernel || ''}`, "mgGo('about')"),
+    ]),
+  ];
+  $('#manageBody').innerHTML = groups.join('') +
+    `<div class="snote" style="margin-top:16px">扩展在自己的 Python 环境里执行，
+      装之前确认来源可信；总开关与禁用状态跨重启保留。</div>`;
+}
+
+// ---------------------------------------------------------------- 二级页：扩展
+
+function renderMgExts(conf){
   const list = [...(DATA.exts || [])];
   const size = e => (MANAGE.usage[e.id] || {}).total || 0;
 
@@ -1007,11 +1163,21 @@ function renderManage(){
       <button class="ghost" onclick="setSort('name')">按名称</button>
       <button class="ghost" onclick="setSort('state')">按状态</button>
     </div>
-    <div class="sh"><span>扩展</span><em>${list.length} 个 · 体积累计 ${fmt(list.reduce((a, e) => a + size(e), 0))}</em></div>
+    <div class="sh"><span>扩展</span><em>${list.length} 个 · 体积累计 ${
+      fmt(list.reduce((a, e) => a + size(e), 0))}</em></div>
     ${rows}
-    <div class="sh"><span>内核参数</span><em>立即生效</em></div>
+    <div class="snote">禁用是持久状态，重启后仍不加载；删除扩展默认保留数据，
+      可在「存储 → 残留数据」中彻底清除。</div>
+  `;
+}
+
+// ---------------------------------------------------------------- 二级页：内核
+
+function renderMgKernel(conf){
+  $('#manageBody').innerHTML = `
+    <div class="sh"><span>运行时调优</span><em>立即生效</em></div>
     <div class="srow">
-      <div class="shd"><b>运行时调优</b><span>秒</span></div>
+      <div class="shd"><b>内核参数</b><span>秒</span></div>
       <div class="smeta">看门狗限制单次扩展调用；HTTP 为出站读取超时；卡片刷新控制桌面轮询。</div>
       <div class="ksgrid">
         <label>看门狗
@@ -1032,18 +1198,6 @@ function renderManage(){
       </div>
       <div class="snote">看门狗只影响后续调用，运行中的调用保持原时限。</div>
     </div>
-    <div class="sh"><span>备份与恢复</span><em>整份替换</em></div>
-    <div class="srow bkbox">
-      <div class="shd"><b>全量备份</b><span>迁移 / 换机</span></div>
-      <div class="smeta">扩展代码 + 数据 + 桌面布局 + 共享存储</div>
-      <div class="sacts">
-        <button onclick="makeBackup(this)">生成备份</button>
-        <button onclick="pickRestore()">从备份恢复</button>
-        <input type="file" id="bkFile" accept=".zip,application/zip"
-          style="display:none" onchange="restoreFile(this)">
-      </div>
-      <div class="snote" id="bkOut"></div>
-    </div>
     <div class="sh"><span>稳定性</span><em>重启与缓存</em></div>
     <div class="srow">
       <div class="shd"><b>重启运行时</b><span>约 2–3 秒</span></div>
@@ -1060,9 +1214,123 @@ function renderManage(){
         (MANAGE.webview || {}).over200MB ? ' · 超过 200 MB，建议清理' : ''}</div>
       <div class="sacts"><button onclick="clearWebview(this)">清理</button></div>
     </div>
-    <div class="snote">禁用是持久状态，重启后仍不加载；删除扩展默认保留数据，
-      可在「存储 → 残留数据」中彻底清除。</div>
+    <div class="snote">重启是进程级：解释器、WebView 与静态状态全部归零，页面会重新加载。</div>
   `;
+}
+
+// ---------------------------------------------------------------- 二级页：存储
+
+async function mgStoreLoad(){
+  const el = $('#manageBody');
+  el.innerHTML = '<div class="snote">统计中…</div>';
+  try{
+    const d = await api('/api/storage');
+    MANAGE.storage = d;
+    if(MSUB !== 'store') return;
+    renderStore(d, '#manageBody');
+  }catch(e){
+    if(MSUB === 'store') el.innerHTML = `<div class="snote">读取失败：${esc(e.message)}</div>`;
+  }
+}
+
+/** 存储页在设置里和独立面板里共用，刷新时看当前打开的是哪个。 */
+function refreshStorage(){
+  if($('#manage').classList.contains('on') && MSUB === 'store') return mgStoreLoad();
+  return storeLoad();
+}
+
+// ---------------------------------------------------------------- 二级页：备份
+
+function renderMgBackup(){
+  $('#manageBody').innerHTML = `
+    <div class="sh"><span>全量备份</span><em>整份替换</em></div>
+    <div class="srow bkbox">
+      <div class="shd"><b>备份文件</b><span>迁移 / 换机</span></div>
+      <div class="smeta">扩展代码 + 数据 + 桌面布局 + 共享存储</div>
+      <div class="sacts">
+        <button onclick="makeBackup(this)">生成备份</button>
+        <button onclick="pickRestore()">从备份恢复</button>
+        <input type="file" id="bkFile" accept=".zip,application/zip"
+          style="display:none" onchange="restoreFile(this)">
+      </div>
+      <div class="snote" id="bkOut"></div>
+    </div>
+    <div class="snote">恢复会停掉全部扩展并整份替换，当前内容不再保留；
+      备份落在 plugins 同级的 backups/ 目录，可在文件管理器里取走。</div>
+  `;
+}
+
+// ---------------------------------------------------------------- 二级页：关于
+
+function aboutUa(){
+  const ua = navigator.userAgent || '';
+  const chrome = (ua.match(/Chrome.([0-9.]+)/) || [])[1] || '';
+  const android = (ua.match(/Android ([0-9.]+)/) || [])[1] || '';
+  return {chrome, android};
+}
+
+function fmtDur(sec){
+  sec = Math.max(0, Math.round(Number(sec) || 0));
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor(sec % 86400 / 3600);
+  const m = Math.floor(sec % 3600 / 60);
+  if(d) return `${d} 天 ${h} 小时`;
+  if(h) return `${h} 小时 ${m} 分`;
+  if(m) return `${m} 分 ${sec % 60} 秒`;
+  return `${sec} 秒`;
+}
+
+function abRow(key, value, id){
+  return `<div class="abkv"><span>${esc(key)}</span><b${
+    id ? ` id="${id}"` : ''}>${esc(value == null ? '—' : String(value))}</b></div>`;
+}
+
+function renderMgAbout(conf){
+  const s = DATA.stats || {};
+  const ua = aboutUa();
+  const kver = DATA.kernel || '';
+  const ports = DATA.ports || {};
+  $('#manageBody').innerHTML = `
+    <div class="abhero">
+      <div class="ablogo">P</div>
+      <div class="abname">Potential</div>
+      <div class="abver">v${esc(kver)}${ua.android ? ' · Android ' + esc(ua.android) : ''}</div>
+      <div class="abdesc">一个自用的 Android 可编程应用容器：Kotlin 做壳，内嵌 CPython，
+        扩展是一个目录（manifest.json + main.py + web/），装进 plugins/ 就出现在桌面，
+        不需要重新编译 APK。</div>
+    </div>
+    <div class="ablist">
+      ${abRow('版本', 'v' + kver)}
+      ${abRow('内核', kver ? 'Potential ' + kver : '…')}
+      ${abRow('运行时', 'CPython ' + (DATA.py || '…'), 'abPy')}
+      ${abRow('平台', DATA.platform || '…', 'abPlat')}
+      ${abRow('WebView', ua.chrome ? 'Chrome/' + ua.chrome : '…')}
+      ${abRow('扩展', `${s.total || 0} 个 · ${s.running || 0} 运行中`)}
+      ${abRow('看门狗', `${conf.watchdogTimeout || 5} 秒`)}
+      ${abRow('运行时长', DATA.uptime != null ? fmtDur(DATA.uptime) : '…', 'abUp')}
+      ${abRow('定时任务 / 端口', `${DATA.tasks || 0} 个 / ${ports.used || 0} 占用`,
+        'abTask')}
+    </div>
+    <div class="abfoot">
+      <a href="https://github.com/gptuser1/potential">源码仓库</a>
+      <a href="https://github.com/gptuser1/potential-extensions">扩展仓库</a>
+    </div>
+    <div class="snote" style="margin-top:14px">SPEC 管边界，EXTENSIONS 写扩展接口，
+      PROGRESS 记进度；都在仓库 docs/ 下。</div>
+  `;
+  // 首屏数据里没有的运行时字段，补一次 state
+  if(DATA.py == null || DATA.uptime == null){
+    api('/api/state').then(d => {
+      if(MSUB !== 'about') return;
+      DATA = {...DATA, ...d};
+      const py = $('#abPy'); if(py) py.textContent = 'CPython ' + (d.py || '—');
+      const plat = $('#abPlat'); if(plat) plat.textContent = d.platform || '—';
+      const up = $('#abUp'); if(up) up.textContent =
+        d.uptime != null ? fmtDur(d.uptime) : '—';
+      const task = $('#abTask'); if(task) task.textContent =
+        `${d.tasks || 0} 个 / ${((d.ports || {}).used) || 0} 占用`;
+    }).catch(() => {});
+  }
 }
 
 async function setGlobal(on, btn){
@@ -1845,7 +2113,7 @@ function crow(title, bytes, note, code){
   </div>`;
 }
 
-function renderStore(d){
+function renderStore(d, sel){
   const exts = d.exts || [];
   const parts = d.parts || {};
   const max = Math.max(1, ...exts.map(e => e.total));
@@ -1899,7 +2167,7 @@ function renderStore(d){
 
   const disk = d.disk && d.disk.free ? `可用 ${fmt(d.disk.free)} / 共 ${fmt(d.disk.total)}` : '';
 
-  $('#storeBody').innerHTML = `
+  $(sel || '#storeBody').innerHTML = `
     <div class="stot"><b>${fmt(d.total)}</b><span>${disk}</span></div>
     <div class="sparts">
       <span>代码 ${fmt(parts.code)}</span>
@@ -1928,7 +2196,7 @@ async function act(id, what, btn){
     toast(what === 'data'
       ? `已清空数据，释放 ${fmt(d.freed)} · 扩展已停止`
       : `已清缓存，释放 ${fmt(d.freed)}`, 2600);
-    await storeLoad();
+    await refreshStorage();
     await load();
   }catch(e){ toast('清理失败：' + e.message, 3200); }
   finally{ btn && (btn.disabled = false); }
@@ -1940,7 +2208,7 @@ async function wipe(what, btn){
     const d = await post('/api/storage/clear', {what});
     if(!d.ok){ toast(d.error || '清理失败', 3200); return; }
     toast(`已清理${d.what || ''}，释放 ${fmt(d.freed)}`, 2400);
-    await storeLoad();
+    await refreshStorage();
     await load();
   }catch(e){ toast('清理失败：' + e.message, 3200); }
   finally{ btn && (btn.disabled = false); }
@@ -1951,7 +2219,7 @@ async function delExt(id){
     const d = await api(`/api/exts/${id}?keepData=1`, {method: 'DELETE'});
     if(!d.ok){ toast(d.error || '删除失败', 3200); return; }
     toast(`已删除 ${id}，数据保留在「残留数据」中`, 3200);
-    await storeLoad();
+    await refreshStorage();
     await load();
   }catch(e){ toast('删除失败：' + e.message, 3200); }
 }
@@ -2107,7 +2375,9 @@ _HEAD = """<!doctype html>
 <div class="sheet" id="manage" onclick="if(event.target===this)closeManage()">
   <div class="panel">
     <div class="ph">
-      <b>扩展管理</b>
+      <button class="ghost" id="mgBack" style="display:none"
+        onclick="mgBack()">返回</button>
+      <b id="mgTitle">设置</b>
       <button class="ghost" onclick="manageLoad(this)">刷新</button>
       <button class="ghost" onclick="closeManage()">关闭</button>
     </div>

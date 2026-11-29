@@ -266,7 +266,7 @@
 
 | 任务 | 结果 |
 |---|---|
-| T6.1 管理页 | 独立「扩展管理」面板：状态徽章、版本、权限 chips、体积、按体积/名称/状态排序、启停、日志、编辑、删除（默认保留数据）。体积复用 `/api/storage`，不重复统计 |
+| T6.1 管理页 | 已重构为「设置」多级目录：根目录按扩展 / 运行时 / 关于分组，「管理扩展」子页保留状态徽章、版本、权限 chips、体积、按体积/名称/状态排序、启停、日志、编辑、删除（默认保留数据）；内核参数、存储、备份、关于各自成页。体积复用 `/api/storage`，不重复统计 |
 | T6.2 总开关 | `files/settings.json` 保存 `extensionsEnabled` / `disabled` / `pausedRunning`；关闭时先记录在跑集合再全部下线，打开按快照恢复；`loader.load` 与 `restore` 都检查设置，禁用不会被页面访问惰性拉起 |
 | T6.4 备份恢复 | 新增 `shell/backup.py`。备份含 `backup.json`、`plugins/`（去 `.backup`）、`extdata/`、`store.db`（SQLite backup API）、`desktop.json`、`state.json`、`settings.json`，落在 `plugins` 同级 `backups/`。恢复先停扩展、关 Store 连接，校验每份 manifest 后整份替换，再按备份的 state 恢复运行集合 |
 | T6.5 创建扩展 | `importer.create_ext` 支持创建向导：接收说明 / 颜色 / 权限 / `main.py` / `index.html` / 卡片开关，先校验 id、语法、`setup`、权限再落盘；创建后自动 scan + load |

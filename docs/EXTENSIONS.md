@@ -16,7 +16,7 @@ notes/
   icon.png          可选：图标
 ```
 
-装进 `plugins/` 或通过管理页导入 zip，桌面就会出现它。改代码后在管理页点「重载」即可生效，不用重新编译 APK。
+装进 `plugins/` 或通过主菜单导入 zip，桌面就会出现它。改代码后在设置页「管理扩展」里点「重载」即可生效，不用重新编译 APK。
 
 ---
 
@@ -92,10 +92,10 @@ def setup(ctx):
 
 ### 1.5 安装与重载
 
-- 真机：管理页 →「导入 zip」，选中打包好的 zip。
-- 管理页 →「创建扩展」按步骤填写基本信息、`main.py`、`index.html`，最后确认生成；也可以只建纯后台扩展。
-- 管理页 → 扩展 →「编辑代码」可直接修改入口 `.py`、`manifest.json` 和清单声明的页面（如 `web/index.html`）；每次保存自动留一份备份。
-- 电脑：把目录放进 `--plugins` 指定的目录，在管理页点「重扫目录」。
+- 真机：主菜单 →「导入 zip」，选中打包好的 zip。
+- 设置页 →「创建扩展」按步骤填写基本信息、`main.py`、`index.html`，最后确认生成；也可以只建纯后台扩展。
+- 设置页 →「管理扩展」→「编辑代码」可直接修改入口 `.py`、`manifest.json` 和清单声明的页面（如 `web/index.html`）；每次保存自动留一份备份。
+- 电脑：把目录放进 `--plugins` 指定的目录，在主菜单点「重扫」。
 
 ### 1.6 电脑上开发
 
@@ -172,7 +172,7 @@ python3.10 tools/dev_server.py --port 31001 --plugins ./plugins --data ./data
 - `web` 指向不存在的文件
 - `permissions` 不是字符串数组
 
-`icon` 不存在不会阻断加载，只是桌面显示默认图标。错误原因会显示在扩展页面和管理页里。
+`icon` 不存在不会阻断加载，只是桌面显示默认图标。错误原因会显示在扩展页面和设置页里。
 
 ---
 
@@ -615,7 +615,7 @@ ctx.log.error("...")
 ctx.log.exception("出错了")        # 附带当前 traceback
 ```
 
-日志每个扩展一个文件，超过 256 KB 自动砍掉前一半；管理页可以看最近 200 行。
+日志每个扩展一个文件，超过 256 KB 自动砍掉前一半；设置页「管理扩展」可以看最近 200 行。
 
 `ctx.list_subscribers(topic)` 是 `ctx.bus.subscribers(topic)` 的短入口（仍需 `bus` 权限）。
 
@@ -879,7 +879,7 @@ def setup(ctx):
 
 | 位置 | 用途 |
 |---|---|
-| 管理页 → 扩展 → 日志 | 最近 200 行，含 traceback |
+| 设置页 → 管理扩展 → 日志 | 最近 200 行，含 traceback |
 | `GET /api/exts/<id>/logs` | JSON：`{text, lines}` |
 | `GET /api/exts/<id>/logs.txt` | 纯文本日志 |
 | `GET /api/exts/<id>/source` | 入口 `.py` 源码 |
