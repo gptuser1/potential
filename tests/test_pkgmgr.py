@@ -1,0 +1,224 @@
+"""运行时 pip 的沙箱测试：requirement 校验、安装编排、原子替换、回滚、
+原生库预加载、只读、状态机。真机 pip/dlopen 路径靠 APK 内诊断接口验证。
+
+跑法：
+    python3 test_pkgmgr.py
+    SRC=/解包目录 python3 test_pkgmgr.py
+"""
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
+sys.path.insert(0, str(SRC))
+
+from shell import pkgmgr  # noqa: E402
+
+FAILS = []
+PASSES = []
+
+
+def check(name, cond, extra=""):
+    if cond:
+        PASSES.append(name)
+        print(f"  ok   {name}")
+    else:
+        FAILS.append(f"{name} {extra}")
+        print(f"  FAIL {name} {extra}")
+
+
+def eq(name, a, b):
+    check(name, a == b, f"({a!r} != {b!r})")
+
+
+root = Path(tempfile.mkdtemp(prefix="pkgmgr-"))
+
+
+def fake_runner(specs, target, api, logfh):
+    """模拟 pip：为每个 spec 建一个 dist-info + RECORD + 一个文件。"""
+    logfh.write(f"fake install {specs} api={api}\n")
+    for spec in specs:
+        name = spec.split("==")[0].split()[0]
+        ver = spec.split("==")[1] if "==" in spec else "1.0"
+        di = Path(target) / f"{name}-{ver}.dist-info"
+        di.mkdir(parents=True, exist_ok=True)
+        (di / "WHEEL").write_text("Tag: cp310-cp310-android_26_arm64_v8a\n")
+        mod = Path(target) / name
+        mod.mkdir(parents=True, exist_ok=True)
+        (mod / "__init__.py").write_text(f"VERSION='{ver}'\n")
+        (di / "RECORD").write_text(f"{name}/__init__.py,,\n{name}-{ver}.dist-info/RECORD,,\n")
+    return True, ""
+
+
+print("[1] requirement 校验")
+ok, err = pkgmgr.validate_specs(["numpy==1.26.2", "lxml", "requests>=2.0"])
+check("合法 specs 通过", ok and err == "", err)
+for bad in ["git+https://x/y", "-e .", "./local", "pkg; import os", "a" * 300, "pkg --index-url x"]:
+    ok, err = pkgmgr.validate_specs([bad])
+    check(f"拒绝 {bad!r}", not ok)
+ok, err = pkgmgr.validate_specs(["good"] * 60)
+check("数量上限", not ok)
+
+print("\n[2] init 与目录骨架")
+pkgmgr.set_runner(fake_runner)
+s = pkgmgr.init(str(root))
+eq("初始状态 idle", s["state"], pkgmgr.STATE_IDLE)
+for sub in ("site", "site.prev", "wheels", "staging", "logs"):
+    check(f"目录 {sub}", (root / "pkg" / sub).is_dir())
+
+print("\n[3] 安装编排")
+r = pkgmgr.install(["numpy==1.26.2", "lxml==6.1.3"])
+check("安装成功", r.get("ok"), str(r))
+eq("已装 2 个包", len(r.get("installed", [])), 2)
+check("site 已就位", (root / "pkg" / "site" / "numpy").is_dir())
+check("提示重启", r.get("reboot") is True)
+st = pkgmgr.status()
+eq("状态 ok", st["state"], pkgmgr.STATE_OK)
+eq("specs 已持久化", st["specs"], ["numpy==1.26.2", "lxml==6.1.3"])
+check("lock.json 存在", (root / "pkg" / "lock.json").is_file())
+
+print("\n[3b] add 合并语义（装 B 不能冲掉 A）")
+pkgmgr.set_runner(fake_runner)
+pkgmgr.install(["six==1.16.0"])
+r = pkgmgr.add(["msgpack==1.2.4"])
+check("add 成功", r.get("ok"), str(r))
+eq("A 和 B 都在", {p["name"] for p in r.get("installed", [])}, {"six", "msgpack"})
+check("six 文件仍在", (root / "pkg" / "site" / "six").is_dir())
+check("msgpack 文件也在", (root / "pkg" / "site" / "msgpack").is_dir())
+r = pkgmgr.add(["msgpack==1.2.4"])  # 重复 add
+eq("重复 add 去重", pkgmgr.status()["specs"], ["six==1.16.0", "msgpack==1.2.4"])
+
+print("\n[4] 空集（reset）不调 pip")
+called = []
+probe = lambda specs, target, api, logfh: (called.append(specs) or (True, ""))
+pkgmgr.set_runner(probe)
+r = pkgmgr.install([])
+check("reset 成功", r.get("ok"), str(r))
+eq("空集未调用 pip", called, [])
+eq("已装清空", len(pkgmgr.status()["installed"]), 0)
+
+print("\n[5] 失败回滚")
+def bad_runner(specs, target, api, logfh):
+    (Path(target) / "numpy-9.9.dist-info").mkdir(parents=True, exist_ok=True)
+    return False, "模拟 pip 失败"
+pkgmgr.set_runner(fake_runner)
+pkgmgr.install(["goodpkg==1.0"])  # 先装一个可用的
+before = (root / "pkg" / "site" / "goodpkg").is_dir()
+check("回滚前有 goodpkg", before)
+pkgmgr.set_runner(bad_runner)
+r = pkgmgr.install(["broken==9.9"])
+check("失败返回 ok=False", not r.get("ok"))
+eq("状态 error", pkgmgr.status()["state"], pkgmgr.STATE_ERROR)
+check("回滚后 goodpkg 仍在", (root / "pkg" / "site" / "goodpkg").is_dir())
+check("错误信息非空", bool(pkgmgr.status()["error"]))
+
+print("\n[6] RECORD 路径防线")
+def evil_runner(specs, target, api, logfh):
+    di = Path(target) / "evil-1.0.dist-info"
+    di.mkdir(parents=True, exist_ok=True)
+    (di / "RECORD").write_text("../../etc/passwd,,\n")
+    (Path(target) / "evil").mkdir(exist_ok=True)
+    return True, ""
+pkgmgr.set_runner(evil_runner)
+r = pkgmgr.install(["evil==1.0"])
+check("越界路径被拒", not r.get("ok"))
+
+def script_runner(specs, target, api, logfh):
+    """numpy/pygments 这类包把 console script 写成 ../../bin/xxx。"""
+    di = Path(target) / "tool-1.0.dist-info"
+    di.mkdir(parents=True, exist_ok=True)
+    (di / "RECORD").write_text("../../bin/tool,,\ntool/__init__.py,,\n")
+    (Path(target) / "tool").mkdir(exist_ok=True)
+    (Path(target) / "tool" / "__init__.py").write_text("x=1\n")
+    return True, ""
+pkgmgr.set_runner(script_runner)
+r = pkgmgr.install(["tool==1.0"])
+check("pip scripts 的 ../../bin 不误杀", r.get("ok"), str(r.get("error")))
+
+print("\n[7] 原生库预加载与只读")
+def native_runner(specs, target, api, logfh):
+    libdir = Path(target) / "chaquopy" / "lib"
+    libdir.mkdir(parents=True, exist_ok=True)
+    (libdir / "libfake.so").write_bytes(b"\x7fELF")
+    di = Path(target) / "np-1.0.dist-info"
+    di.mkdir(parents=True, exist_ok=True)
+    (Path(target) / "np").mkdir(exist_ok=True)
+    (Path(target) / "np" / "x.py").write_text("x=1\n")
+    return True, ""
+pkgmgr.set_runner(native_runner)
+r = pkgmgr.install(["np==1.0"])
+check("原生安装成功", r.get("ok"), str(r))
+check("预加载失败被记录", bool(r.get("native", {}).get("failed")))
+import stat as _stat
+mode = (root / "pkg" / "site" / "np" / "x.py").stat().st_mode & 0o777
+eq("py 文件只读 0444", mode, 0o444)
+
+print("\n[7b] GitHub 下载走 gh-proxy 改写")
+check("github raw 挂代理",
+      pkgmgr._proxy_github("https://github.com/o/r/raw/wheels/a.whl").startswith("https://gh-proxy.com/https://github.com/"))
+check("raw.githubusercontent 挂代理",
+      pkgmgr._proxy_github("https://raw.githubusercontent.com/o/r/x.whl").startswith("https://gh-proxy.com/https://raw.githubusercontent.com/"))
+check("保留 sha256 fragment",
+      pkgmgr._proxy_github("https://github.com/o/r/raw/a.whl#sha256=abc").endswith("#sha256=abc"))
+check("simple index 不改写",
+      pkgmgr._proxy_github("https://ririv.github.io/py-extra-wheels/msgpack/") ==
+      "https://ririv.github.io/py-extra-wheels/msgpack/")
+check("国内源不改写",
+      pkgmgr._proxy_github("https://pypi.tuna.tsinghua.edu.cn/simple/") ==
+      "https://pypi.tuna.tsinghua.edu.cn/simple/")
+
+print("\n[8] catalog / diagnose")
+cat = pkgmgr.catalog()
+check("catalog 有索引", len(cat["indexes"]) == 3)
+check("已验证清单非空", len(cat["verified"]) > 0)
+diag = pkgmgr.diagnose()
+check("diagnose 有 python 版本", bool(diag["python"]))
+check("diagnose 有 api", diag["api"] >= 21)
+
+print("\n[9] 镜像配置（预设 + 自定义 + 持久化）")
+cst = pkgmgr.config_state()
+check("配置有当前值", cst["config"]["index"] == pkgmgr.DEFAULT_INDEX)
+check("索引预设非空", len(cst["indexes"]) >= 3)
+check("代理预设非空", len(cst["ghProxies"]) >= 3)
+check("额外专有源固定", len(cst["extraIndexes"]) == 2)
+# 选一个非默认预设
+alt = cst["indexes"][1]["value"]
+cst2 = pkgmgr.set_config(index=alt)
+eq("切换索引预设", cst2["config"]["index"], pkgmgr._clean_index(alt))
+check("catalog 跟随当前索引", pkgmgr.catalog()["indexes"][0] == pkgmgr._clean_index(alt))
+# 自定义代理（含 {url} 占位符）
+cst3 = pkgmgr.set_config(gh_proxy="https://myproxy.example/f?u={url}")
+eq("自定义代理占位符", cst3["config"]["ghProxy"], "https://myproxy.example/f?u={url}")
+check("代理改写用自定义占位符",
+      pkgmgr._proxy_github("https://github.com/o/r/x.whl") ==
+      "https://myproxy.example/f?u=https://github.com/o/r/x.whl")
+# 持久化：重新加载后仍在
+cfg_file = root / "pkg" / "config.json"
+check("配置已落盘", cfg_file.is_file())
+pkgmgr._cfg = None
+pkgmgr._load_config()
+eq("重载后索引保持", pkgmgr.config_state()["config"]["index"], pkgmgr._clean_index(alt))
+# 非法地址被拒
+for bad in ["", "ftp://x/simple", "http://example.com/simple", "https://x/simple?q=1"]:
+    try:
+        pkgmgr.set_config(index=bad)
+        check(f"拒绝非法索引 {bad!r}", False)
+    except pkgmgr.ConfigError:
+        check(f"拒绝非法索引 {bad!r}", True)
+# 代理直连 = 空串
+pkgmgr.set_config(gh_proxy="")
+check("代理直连不改写",
+      pkgmgr._proxy_github("https://github.com/o/r/x.whl") ==
+      "https://github.com/o/r/x.whl")
+
+print("\n======== 结果 ========")
+print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")
+if FAILS:
+    print("失败：")
+    for f in FAILS:
+        print("  -", f)
+    sys.exit(1)
+print("全部通过")

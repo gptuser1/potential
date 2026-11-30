@@ -1,3 +1,4 @@
+import sys
 import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -8,6 +9,7 @@ from shell import (
     desktop,
     loader,
     mount,
+    pkgmgr,
     platform,
     ports,
     repo,
@@ -121,6 +123,10 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         platform.init(data_dir or ".", log=klog, force_sandbox=False)
         # 挂载卷的后端要等 platform 选完（真机 SAF / 沙箱本地目录）再注入。
         mount.init(data_dir or ".", io=platform.get().mount_io(), log=klog)
+        # 运行时包：建目录骨架 + 恢复声明。原生库预加载和 sys.path 挂载在
+        # _restore 之前做，让扩展 setup 里就能 import 已安装的包。
+        pkgmgr.init(data_dir or ".", log=klog)
+        _mount_runtime_site(klog)
         sched.init(klog)
         ports.init(klog)
         # 设置要先于看门狗：用户可配置的调用时限在 settings.json 里。
@@ -158,6 +164,44 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
             return p
 
     raise RuntimeError(f"no free port in {preferred}..{preferred + tries}")
+
+
+def _mount_runtime_site(klog):
+    """把运行时安装的 site 挂进解释器，并预加载它的原生依赖。
+
+    sys.path 用 append：stdlib / 内置 requests+pillow / app / plugins 都排在前面，
+    运行时包只填缺口，不覆盖基线库。预加载用 RTLD_GLOBAL，让 numpy 这类
+    DT_NEEDED 指向 libopenblas.so 的扩展能找到符号。
+    """
+    try:
+        st = pkgmgr.status()
+        site = st.get("site") if st.get("ok") else None
+        if not site:
+            return
+        from pathlib import Path
+        p = Path(site)
+        if not p.is_dir():
+            return
+        if str(p) not in sys.path:
+            sys.path.append(str(p))
+        # 用 pkgmgr 的预加载逻辑（多轮按序，失败留痕）。
+        import ctypes
+        libs = sorted(p.glob("chaquopy/lib/*.so"))
+        pending = list(libs)
+        while pending:
+            progressed = False
+            for lib in pending[:]:
+                try:
+                    ctypes.CDLL(str(lib), mode=ctypes.RTLD_GLOBAL)
+                    pending.remove(lib)
+                    progressed = True
+                except OSError:
+                    pass
+            if not progressed:
+                break
+        klog.info(f"运行时包：site 已挂载（{len(libs)} 个 .so，{len(pending)} 个未加载）")
+    except Exception:
+        klog.error("运行时包 site 挂载失败\n" + traceback.format_exc())
 
 
 def _restore():
