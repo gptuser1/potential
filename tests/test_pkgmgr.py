@@ -138,6 +138,31 @@ pkgmgr.set_runner(script_runner)
 r = pkgmgr.install(["tool==1.0"])
 check("pip scripts 的 ../../bin 不误杀", r.get("ok"), str(r.get("error")))
 
+def data_runner(specs, target, api, logfh):
+    """matplotlib/fonttools 的 .data/data 平铺成 ../../share/man/man1/ttx.1。"""
+    di = Path(target) / "fonttools-4.0.dist-info"
+    di.mkdir(parents=True, exist_ok=True)
+    (di / "RECORD").write_text(
+        "../../share/man/man1/ttx.1,,\nfonttools/__init__.py,,\n"
+    )
+    (Path(target) / "fonttools").mkdir(exist_ok=True)
+    (Path(target) / "fonttools" / "__init__.py").write_text("x=1\n")
+    return True, ""
+pkgmgr.set_runner(data_runner)
+r = pkgmgr.install(["fonttools==4.0"])
+check("wheel data 的 ../../share 不误杀", r.get("ok"), str(r.get("error")))
+
+def escape_runner(specs, target, api, logfh):
+    """白名单根也不能借 .. 逃逸出 site。"""
+    di = Path(target) / "sneaky-1.0.dist-info"
+    di.mkdir(parents=True, exist_ok=True)
+    (di / "RECORD").write_text("../../share/../../../etc/passwd,,\n")
+    (Path(target) / "sneaky").mkdir(exist_ok=True)
+    return True, ""
+pkgmgr.set_runner(escape_runner)
+r = pkgmgr.install(["sneaky==1.0"])
+check("白名单根下的 .. 逃逸仍被拒", not r.get("ok"), str(r))
+
 print("\n[7] 原生库预加载与只读")
 def native_runner(specs, target, api, logfh):
     libdir = Path(target) / "chaquopy" / "lib"
@@ -281,6 +306,65 @@ check("混合部分缺失", not d4["ok"] and len(d4["missing"]) == 1
 # 非数组输入不崩
 d5 = pkgmgr.check_deps("numpy")
 check("非数组输入返回满足（视为无依赖）", d5["ok"], str(d5))
+
+print("\n[12] 实时日志与清空")
+
+def live_runner(specs, target, api, logfh):
+    # 模拟 pip 边跑边输出；每次写后 logfh 应已 flush，status() 能立刻读到
+    logfh.write("line-one\n")
+    got_first = pkgmgr._tail_log()
+    logfh.write("line-two\n")
+    got_second = pkgmgr._tail_log()
+    live_seen.append((got_first, got_second))
+    return True, ""
+
+live_seen = []
+pkgmgr.set_runner(live_runner)
+r = pkgmgr.install(["livepkg==1.0"])
+check("安装成功", r["ok"] if isinstance(r, dict) else False, str(r))
+check("安装中日志实时可读（行缓冲已 flush）",
+      len(live_seen) == 1 and "line-one" in live_seen[0][0], str(live_seen))
+check("后续行追加可读", "line-two" in live_seen[0][1], str(live_seen))
+st = pkgmgr.status()
+check("status 返回日志尾部", "line-two" in st.get("log", ""), str(st.get("log", "")))
+clr = pkgmgr.clear_log()
+check("清空日志成功", clr["ok"], str(clr))
+check("清空后磁盘日志为空", pkgmgr._tail_log() == "", repr(pkgmgr._tail_log()))
+check("清空后 status 日志为空", pkgmgr.status().get("log", "") == "")
+# 安装中拒绝清空
+pkgmgr._set_state(state=pkgmgr.STATE_RUNNING)
+clr2 = pkgmgr.clear_log()
+check("安装中拒绝清空", not clr2["ok"], str(clr2))
+pkgmgr._set_state(state=pkgmgr.STATE_OK)
+pkgmgr.set_runner(fake_runner)
+
+# status() 在 pip 长时间运行时必须立即可返回（不会被安装锁卡住）。
+# runner 里起一个闸门：进入后等待 gate，主线程此时调 status，用超时判断。
+import time as _time
+gate = __import__('threading').Event()
+entered = __import__('threading').Event()
+
+def gated_runner(specs, target, api, logfh):
+    entered.set()
+    gate.wait(5)
+    return True, ""
+
+pkgmgr.set_runner(gated_runner)
+res = {}
+def do_install():
+    res['r'] = pkgmgr.install(["gated==1.0"])
+th = __import__('threading').Thread(target=do_install, daemon=True)
+th.start()
+check("runner 已进入", entered.wait(3))
+t0 = _time.monotonic()
+st_during = pkgmgr.status()          # 若卡在 _lock 上，这里会一直阻塞
+elapsed = _time.monotonic() - t0
+check("安装中 status 立即可返回", elapsed < 1.0, f"耗时 {elapsed:.2f}s")
+check("安装中状态是 running", st_during.get("state") == pkgmgr.STATE_RUNNING, str(st_during))
+gate.set()
+th.join(5)
+check("闸门安装完成", res.get('r', {}).get('ok'), str(res.get('r')))
+pkgmgr.set_runner(fake_runner)
 
 print("\n======== 结果 ========")
 print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")

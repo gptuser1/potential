@@ -329,6 +329,8 @@ def _api(method, parts, qs, body, headers) -> Response:
             return json_response(pkgmgr.status())
         if parts == ["pkgs", "clear-cache"] and method == "POST":
             return json_response(pkgmgr.clear_cache())
+        if parts == ["pkgs", "clear-log"] and method == "POST":
+            return json_response(pkgmgr.clear_log())
         # 安装/移除/重置是阻塞操作：丢后台线程，前端轮询 status。
         if parts in (["pkgs", "add"], ["pkgs", "remove"], ["pkgs", "reset"]) \
                 and method == "POST":
@@ -349,7 +351,7 @@ def _api(method, parts, qs, body, headers) -> Response:
                 target=action, daemon=True, name="pkg-install"
             ).start()
             return json_response({"ok": True, "started": True})
-        return error(404, "只支持 GET /api/pkgs 与 add / remove / reset / status / diagnose / catalog / catalog/refresh / config / clear-cache")
+        return error(404, "只支持 GET /api/pkgs 与 add / remove / reset / status / diagnose / catalog / catalog/refresh / config / clear-cache / clear-log")
 
     # /api/topology
     if parts == ["topology"] and method == "GET":

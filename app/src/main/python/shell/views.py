@@ -282,6 +282,13 @@ pre{
 .mntin:focus{border-color:var(--accent)}
 .snote{color:#5C6773;font-size:11.5px;line-height:1.7;margin:6px 2px 0}
 .snote code{font-family:ui-monospace,Menlo,monospace;word-break:break-all;color:#6E7A87}
+/* 安装日志文件面板：常驻可见、自动滚到底、可清空 */
+.pklog{
+  margin-top:8px;max-height:250px;overflow:auto;white-space:pre-wrap;
+  word-break:break-all;font:11.5px/1.6 ui-monospace,Menlo,Consolas,monospace;
+  color:#9AA6B2;background:#0B0F13;border:1px solid var(--line);
+  border-radius:8px;padding:9px 10px;
+}
 
 /* ---------------------------------------------------------------- 管理 */
 .tile.off{opacity:.42;filter:saturate(.4)}
@@ -1741,21 +1748,41 @@ async function mgPkgsLoad(){
   }
 }
 
+// 安装中只就地刷新日志面板，不重建整页——否则滚动位置/展开状态/输入全丢，
+// 看起来就像「日志只有跑完才出现」。
+function pkgLogPanel(st){
+  const log = st.log || '（还没有日志输出）';
+  return `<div class="shd" style="margin-top:12px"><b>实时日志</b><span id="pkgStageTag">${esc(st.stage || '准备中')}</span></div>
+    <pre id="pkgLogBody" class="pklog">${esc(log)}</pre>`;
+}
+
+function pkgUpdateLive(st){
+  const body = $('#pkgLogBody');
+  if(body){
+    body.textContent = st.log || '（还没有日志输出）';
+    body.scrollTop = body.scrollHeight;   // 自动跟到最新一行
+  }
+  const tag = $('#pkgStageTag');
+  if(tag) tag.textContent = st.stage || '处理中';
+  const note = $('#pkgRunNote');
+  if(note) note.textContent = st.stage ? st.stage + '…' : '处理中…';
+}
+
 function mgPkgsPoll(){
   const tick = async () => {
     let st;
-    try{ st = await api('/api/pkgs/status'); }catch(e){ return; }
+    try{ st = await api('/api/pkgs/status'); }catch(e){ setTimeout(tick, 900); return; }
     if(MSUB !== 'pkgs') return;
     if(st.state === 'running'){
-      renderMgPkgs(st, PKG_CATALOG, null, true);
-      setTimeout(tick, 900);
+      pkgUpdateLive(st);
+      setTimeout(tick, 700);
     }else{
       PKG_STATUS = st;
       renderMgPkgs(st, PKG_CATALOG, null);
       toast(st.state === 'ok' ? '安装完成，重启内核后生效' : (st.error || '安装结束'));
     }
   };
-  setTimeout(tick, 900);
+  setTimeout(tick, 500);
 }
 
 function renderMgPkgs(st, cat, diag, polling){
@@ -1818,16 +1845,19 @@ function renderMgPkgs(st, cat, diag, polling){
     </div>
     <div class="sh"><span>已安装</span><em>${installed.length} 个</em></div>
     ${instRows}
-    ${busy ? '<div class="snote">' + esc(st.stage || '处理中') + '…</div>' : ''}
+    ${busy ? '<div class="snote" id="pkgRunNote">' + esc(st.stage || '处理中') + '…</div>' : ''}
     ${st.error ? '<div class="snote" style="color:var(--err)">' + esc(st.error) + '</div>' : ''}
-    ${st.log ? '<details class="snote"><summary>安装日志（尾部）</summary><pre style="white-space:pre-wrap;max-height:220px;overflow:auto">' + esc(st.log) + '</pre></details>' : ''}
-    <div class="sacts" style="margin-top:12px">
+    ${pkgLogPanel(st)}
+    <div class="sacts">
+      <button class="ghost" onclick="pkgClearLog(this)" ${busy ? 'disabled' : ''}>清空日志</button>
       <button class="ghost" onclick="pkgClearCache(this)">清理下载缓存</button>
       <button class="ghost" onclick="pkgReset(this)" ${busy ? 'disabled' : ''}>清空运行时包</button>
     </div>
     <div class="snote" style="margin-top:14px">带 C 扩展的包需预加载 .so，兼容性以真机自检为准；
       不同扩展共享同一套版本。Chaquopy / Py Extra 是 Android wheel 专有源，固定保留。</div>`;
   pkgSearch(PKG_SEARCH);
+  const logBody = $('#pkgLogBody');
+  if(logBody) logBody.scrollTop = logBody.scrollHeight;   // 首屏也停在最末行
 }
 
 // 镜像配置：索引源 + GitHub 代理，预设可选 + 自定义，仿仓库线路交互。
@@ -1937,6 +1967,18 @@ async function pkgReset(btn){
     if(!d || !d.ok) throw new Error((d && d.error) || '重置失败');
     mgPkgsPoll();
   }catch(e){ toast('重置失败：' + e.message, 3200); if(btn) btn.disabled = false; }
+}
+
+async function pkgClearLog(btn){
+  btn && (btn.disabled = true);
+  try{
+    const d = await api('/api/pkgs/clear-log', {method:'POST', body:'{}'});
+    if(!d || !d.ok) throw new Error((d && d.error) || '清空失败');
+    const body = $('#pkgLogBody');
+    if(body) body.textContent = '（日志已清空）';
+    toast('日志已清空');
+  }catch(e){ toast('清空失败：' + e.message, 3200); }
+  if(btn) btn.disabled = false;
 }
 
 async function pkgClearCache(btn){

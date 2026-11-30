@@ -29,7 +29,8 @@ import traceback
 from pathlib import Path
 from urllib.parse import urlparse
 
-_lock = threading.RLock()
+_lock = threading.RLock()          # 保护 _state / 配置的短时读写
+_install_lock = threading.RLock()  # 安装串行化：真正耗时的 pip/替换阶段持它，不持 _lock
 _root = None          # filesDir/pkg
 _log = None
 _runner = None        # 可注入的 pip 执行器；None = 真机进程内调用
@@ -582,14 +583,21 @@ def _set_state(**kw):
 
 
 def install(specs):
-    """重建整个包集合。同步执行；前端在后台线程调用。"""
-    with _lock:
-        specs, err = validate_specs(specs)
-        if err:
-            return {"ok": False, "error": err}
-        if _state["state"] == STATE_RUNNING:
-            return {"ok": False, "error": "已有安装在运行"}
-        _set_state(state=STATE_RUNNING, stage="校验", error="", log="")
+    """重建整个包集合。同步执行；前端在后台线程调用。
+
+    关键：耗时的 pip 下载/替换阶段只持 _install_lock（串行化），不持 _lock。
+    _lock 只用于 _state 的短时读写，这样 status() 轮询不会被几分钟的安装卡住，
+    其他设置页的异步请求也就不会跟着一起 hang。
+    """
+    specs, err = validate_specs(specs)
+    if err:
+        return {"ok": False, "error": err}
+    with _install_lock:
+        # 进入与占位要原子：两处都只在拿到串行锁后做，且 _lock 只短暂持有。
+        with _lock:
+            if _state["state"] == STATE_RUNNING:
+                return {"ok": False, "error": "已有安装在运行"}
+            _set_state(state=STATE_RUNNING, stage="校验", error="", log="")
         api = device_api()
         staging = _root / "staging"
         site_dir = staging / "site"
@@ -603,8 +611,10 @@ def install(specs):
             # 校验 wheel tag + RECORD 路径在 runner 之后由 _verify_site 做。
             if specs:
                 _set_state(stage="下载并安装")
-                logfh = _log_path().open("a", encoding="utf-8")
-                logfh.write(f"\n=== install {specs} api={api} ===\n")
+                # 行缓冲：pip 每写一行就 flush 到磁盘，status() 轮询能实时读到；
+                # 用 "w" 截断，日志只保留本次安装，配合「清空日志」接口。
+                logfh = _log_path().open("w", encoding="utf-8", buffering=1)
+                logfh.write(f"=== install {specs} api={api} ===\n")
                 ok, error = _runner()(specs, site_dir, api, logfh)
                 if not ok:
                     raise PkgError(error or "安装失败")
@@ -628,7 +638,8 @@ def install(specs):
             os.replace(site_dir, cur)
 
             _save_specs(specs)
-            _set_state(specs=list(specs))
+            with _lock:
+                _set_state(specs=list(specs))
             (_root / "lock.json").write_text(
                 json.dumps({"api": api, "specs": specs, "files": nfiles,
                             "bytes": nbytes, "native": native},
@@ -682,21 +693,25 @@ def _verify_site(path):
                 if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel):
                     raise PkgError(f"RECORD 绝对路径：{rel}")
                 parts = rel.replace("\\", "/").split("/")
-                ups = parts.count("..")
-                # pip 的 --target 会把 console script 写成 ../../bin/xxx
-                # （相对 dist-info 的 scripts 基准），实际文件落在 site/bin/xxx。
-                # 这是合法约定：形如 <../>*bin/<name>，且只有这一层结构，放行。
-                tail = [p for p in parts if p not in (".", "..")]
-                script = ups <= 2 and len(tail) == 2 and tail[0] == "bin" and all(
-                    p == ".." for p in parts[:ups]
-                )
-                if script:
-                    continue
-                if ups:
+                # RECORD 路径相对 site 根。pip --target 会把 wheel 的数据平铺：
+                # console script 记成 ../../bin/xxx，.data/data/ 里的文件记成
+                # ../../share/man/man1/ttx.1 等（matplotlib/fonttools 就属于这类）。
+                # 这些前导 .. 是 pip 的固定约定，只有已知的数据根才放行；
+                # 最终仍以归一化后必须落在 site 内为准，挡住真正的逃逸。
+                ups = 0
+                while ups < len(parts) and parts[ups] == "..":
+                    ups += 1
+                tail = parts[ups:]
+                _WHEEL_DATA_ROOTS = {"bin", "share", "lib", "lib64",
+                                     "include", "man", "doc"}
+                if ups and (not tail or tail[0] not in _WHEEL_DATA_ROOTS):
                     raise PkgError(f"RECORD 路径非法：{rel}")
-                # 无 .. 的普通条目：归一后必须仍在 site 内。
-                norm = os.path.normpath(os.path.join(str(site_root), rel))
-                if os.path.commonpath([norm, str(site_root)]) != str(site_root):
+                norm = os.path.normpath(os.path.join(str(site_root), *tail))
+                try:
+                    inside = os.path.commonpath([norm, str(site_root)]) == str(site_root)
+                except ValueError:
+                    inside = False
+                if not inside:
                     raise PkgError(f"RECORD 逃逸：{rel}")
         except PkgError:
             raise
@@ -721,26 +736,27 @@ def add(specs):
     """
     with _lock:
         cur = list(_state["specs"] if _state else _load_specs())
-        if not isinstance(specs, list):
-            return {"ok": False, "error": "specs 必须是数组"}
-        merged = list(cur)
-        for s in specs:
-            if isinstance(s, str) and s not in merged:
-                merged.append(s)
-        return install(merged)
+    if not isinstance(specs, list):
+        return {"ok": False, "error": "specs 必须是数组"}
+    merged = list(cur)
+    for s in specs:
+        if isinstance(s, str) and s not in merged:
+            merged.append(s)
+    # install 内部有自己的串行锁；不要在 _lock 里调用，否则整段 pip 又持有它。
+    return install(merged)
 
 
 def remove(specs):
     """移除包 = 用剩下的声明重建。"""
     with _lock:
         cur = list(_state["specs"] if _state else _load_specs())
-        if not isinstance(specs, list):
-            return {"ok": False, "error": "specs 必须是数组"}
-        drop = set(s.strip() for s in specs if isinstance(s, str))
-        left = [s for s in cur if s not in drop]
-        if len(left) == len(cur):
-            return {"ok": False, "error": "没有匹配的包"}
-        return install(left)
+    if not isinstance(specs, list):
+        return {"ok": False, "error": "specs 必须是数组"}
+    drop = set(s.strip() for s in specs if isinstance(s, str))
+    left = [s for s in cur if s not in drop]
+    if len(left) == len(cur):
+        return {"ok": False, "error": "没有匹配的包"}
+    return install(left)
 
 
 def reset():
@@ -764,6 +780,19 @@ def clear_cache():
     with _lock:
         _rmtree(_root / "wheels")
         (_root / "wheels").mkdir(parents=True, exist_ok=True)
+        return {"ok": True}
+
+
+def clear_log():
+    """清空安装日志（磁盘 + 内存状态里的尾部快照）。安装中拒绝。"""
+    with _lock:
+        if _state is not None and _state["state"] == STATE_RUNNING:
+            return {"ok": False, "error": "安装进行中，不能清空日志"}
+        try:
+            _log_path().write_text("", encoding="utf-8")
+        except OSError:
+            pass
+        _set_state(log="")
         return {"ok": True}
 
 
