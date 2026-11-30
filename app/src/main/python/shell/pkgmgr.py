@@ -706,46 +706,40 @@ def install(specs):
 
 
 def _verify_site(path):
-    """校验安装产物：体积/文件数上限 + RECORD 路径不越界。"""
+    """校验安装产物：体积/文件数上限 + 落盘内容不越界。
+
+    不解析 RECORD 路径文本。实测 pip --target 把 wheel 的 data/scripts 平铺
+    后在 RECORD 里记成 ``../../bin/x``、``../../share/man/x``，但文件实际都
+    落在 target 内——前导 ``../`` 只是 pip 的记录约定，不代表逃逸；而
+    ``.data/data/`` 下的合法子路径又是任意的，目录名白名单永远列不全，只能
+    case-by-case 误报。何况后续只读化、原生库预加载、统计、卸载全部基于磁盘
+    遍历，从不按 RECORD 文本操作文件，文本校验既误报又无安全收益。
+
+    改用唯一可靠的不变量：磁盘上实际存在的每个条目 resolve 后必须落在 site
+    内。它抓住真正的威胁（符号链接指向 site 外、pip 异常写到 site 外），与
+    目录名和 RECORD 文本无关，因此不需要维护任何白名单。
+    """
     nfiles, nbytes = _stat_site(path)
     if nfiles > MAX_SITE_FILES:
         raise PkgError(f"文件数超限：{nfiles} > {MAX_SITE_FILES}")
     if nbytes > MAX_SITE_BYTES:
         raise PkgError(f"体积超限：{nbytes} > {MAX_SITE_BYTES}")
     site_root = Path(path).resolve()
-    for rec in Path(path).rglob("RECORD"):
-        try:
-            for line in rec.read_text(encoding="utf-8", errors="replace").splitlines():
-                rel = line.split(",", 1)[0]
-                if not rel:
-                    continue
-                if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel):
-                    raise PkgError(f"RECORD 绝对路径：{rel}")
-                parts = rel.replace("\\", "/").split("/")
-                # RECORD 路径相对 site 根。pip --target 会把 wheel 的数据平铺：
-                # console script 记成 ../../bin/xxx，.data/data/ 里的文件记成
-                # ../../share/man/man1/ttx.1 等（matplotlib/fonttools 就属于这类）。
-                # 这些前导 .. 是 pip 的固定约定，只有已知的数据根才放行；
-                # 最终仍以归一化后必须落在 site 内为准，挡住真正的逃逸。
-                ups = 0
-                while ups < len(parts) and parts[ups] == "..":
-                    ups += 1
-                tail = parts[ups:]
-                _WHEEL_DATA_ROOTS = {"bin", "share", "lib", "lib64",
-                                     "include", "man", "doc"}
-                if ups and (not tail or tail[0] not in _WHEEL_DATA_ROOTS):
-                    raise PkgError(f"RECORD 路径非法：{rel}")
-                norm = os.path.normpath(os.path.join(str(site_root), *tail))
-                try:
-                    inside = os.path.commonpath([norm, str(site_root)]) == str(site_root)
-                except ValueError:
-                    inside = False
-                if not inside:
-                    raise PkgError(f"RECORD 逃逸：{rel}")
-        except PkgError:
-            raise
-        except OSError:
-            pass
+    # followlinks=False：不跟随符号链接目录递归，但符号链接本身会出现在
+    # dirs/files 里，逐个 resolve 即可判断是否指向 site 外。
+    for root, dirs, files in os.walk(path, followlinks=False):
+        for name in dirs + files:
+            p = Path(root) / name
+            try:
+                real = p.resolve(strict=False)
+            except OSError:
+                real = p
+            try:
+                inside = os.path.commonpath([str(real), str(site_root)]) == str(site_root)
+            except ValueError:
+                inside = False
+            if not inside:
+                raise PkgError(f"落盘路径逃逸：{p} -> {real}")
     return nfiles, nbytes
 
 

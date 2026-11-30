@@ -406,7 +406,10 @@ python -m pip install \
    - `bin/`、`include/`、`chaquopy/include/`、`chaquopy/lib/pkgconfig/`、
      `chaquopy/share/doc`、`chaquopy/share/man`、`chaquopy/lib/cmake`；
    - 保留 `chaquopy/lib/*.so`，它们是原生依赖。
-6. 校验 `RECORD`：路径必须落在 `site` 内；拒绝 `..` 和绝对路径。
+6. 校验落盘产物：逐个 `resolve`，实际文件与符号链接必须落在 `site` 内。
+   不解析 `RECORD` 路径文本——`pip --target` 会把 wheel 的 data/scripts 记成
+   `../../bin/x`、`../../share/man/x`，但文件实际都在 target 内，前导 `../`
+   只是记录约定；目录名白名单无法穷举合法 data 子路径，反而误报。
 7. 统计体积、文件数，写 `lock.json`。
 8. 设置只读：`.so` / `.py` → `0444`；目录保留 `0755`。
 9. 原子替换 `site` / `site.prev`，失败回滚。
@@ -504,7 +507,7 @@ stdlib → Chaquopy requirements → app → plugins → 运行时 site
 - 双索引解析：numpy、lxml、zstandard、cryptography、msgpack；
 - wheel tag 校验：拒绝 manylinux、x86_64、cp312、android_34（设备 26）；
 - 原生依赖解析：chaquopy-libcxx/openblas/libgfortran；
-- RECORD 路径校验、体积统计、原子替换、回滚；
+- 落盘路径不越界（含符号链接逃逸）、体积统计、原子替换、回滚；
 - `site` 只读后的 import 行为；
 - API 状态机、并发安装拒绝。
 

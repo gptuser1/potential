@@ -115,53 +115,53 @@ eq("状态 error", pkgmgr.status()["state"], pkgmgr.STATE_ERROR)
 check("回滚后 goodpkg 仍在", (root / "pkg" / "site" / "goodpkg").is_dir())
 check("错误信息非空", bool(pkgmgr.status()["error"]))
 
-print("\n[6] RECORD 路径防线")
-def evil_runner(specs, target, api, logfh):
-    di = Path(target) / "evil-1.0.dist-info"
-    di.mkdir(parents=True, exist_ok=True)
-    (di / "RECORD").write_text("../../etc/passwd,,\n")
-    (Path(target) / "evil").mkdir(exist_ok=True)
-    return True, ""
-pkgmgr.set_runner(evil_runner)
-r = pkgmgr.install(["evil==1.0"])
-check("越界路径被拒", not r.get("ok"))
-
-def script_runner(specs, target, api, logfh):
-    """numpy/pygments 这类包把 console script 写成 ../../bin/xxx。"""
-    di = Path(target) / "tool-1.0.dist-info"
-    di.mkdir(parents=True, exist_ok=True)
-    (di / "RECORD").write_text("../../bin/tool,,\ntool/__init__.py,,\n")
-    (Path(target) / "tool").mkdir(exist_ok=True)
-    (Path(target) / "tool" / "__init__.py").write_text("x=1\n")
-    return True, ""
-pkgmgr.set_runner(script_runner)
-r = pkgmgr.install(["tool==1.0"])
-check("pip scripts 的 ../../bin 不误杀", r.get("ok"), str(r.get("error")))
-
-def data_runner(specs, target, api, logfh):
-    """matplotlib/fonttools 的 .data/data 平铺成 ../../share/man/man1/ttx.1。"""
-    di = Path(target) / "fonttools-4.0.dist-info"
+print("\n[6] 落盘路径防线（不依赖 RECORD 文本）")
+def record_text_runner(specs, target, api, logfh):
+    """pip --target 的 RECORD 把 data/scripts 记成 ../../，文本本身不是逃逸。"""
+    di = Path(target) / "tricky-1.0.dist-info"
     di.mkdir(parents=True, exist_ok=True)
     (di / "RECORD").write_text(
-        "../../share/man/man1/ttx.1,,\nfonttools/__init__.py,,\n"
+        "../../etc/passwd,,\n"
+        "../../bin/tool,,\n"
+        "../../share/man/man1/ttx.1,,\n"
+        "../../share/../../../etc/shadow,,\n"   # 白名单根借 .. 的文本逃逸
+        "tricky/__init__.py,,\n"
     )
-    (Path(target) / "fonttools").mkdir(exist_ok=True)
-    (Path(target) / "fonttools" / "__init__.py").write_text("x=1\n")
+    mod = Path(target) / "tricky"
+    mod.mkdir(exist_ok=True)
+    (mod / "__init__.py").write_text("x=1\n")
     return True, ""
-pkgmgr.set_runner(data_runner)
-r = pkgmgr.install(["fonttools==4.0"])
-check("wheel data 的 ../../share 不误杀", r.get("ok"), str(r.get("error")))
+pkgmgr.set_runner(record_text_runner)
+r = pkgmgr.install(["tricky==1.0"])
+check("RECORD 文本的 ../../ 一律不误报", r.get("ok"), str(r.get("error")))
 
-def escape_runner(specs, target, api, logfh):
-    """白名单根也不能借 .. 逃逸出 site。"""
+def symlink_escape_runner(specs, target, api, logfh):
+    """真正的威胁：符号链接指向 site 外。"""
     di = Path(target) / "sneaky-1.0.dist-info"
     di.mkdir(parents=True, exist_ok=True)
-    (di / "RECORD").write_text("../../share/../../../etc/passwd,,\n")
-    (Path(target) / "sneaky").mkdir(exist_ok=True)
+    (di / "RECORD").write_text("sneaky/__init__.py,,\n")
+    mod = Path(target) / "sneaky"
+    mod.mkdir(exist_ok=True)
+    (mod / "__init__.py").write_text("x=1\n")
+    (Path(target) / "escape").symlink_to("/etc/passwd")
     return True, ""
-pkgmgr.set_runner(escape_runner)
+pkgmgr.set_runner(symlink_escape_runner)
 r = pkgmgr.install(["sneaky==1.0"])
-check("白名单根下的 .. 逃逸仍被拒", not r.get("ok"), str(r))
+check("符号链接逃出 site 被拒", not r.get("ok"), str(r.get("error")))
+
+def symlink_inside_runner(specs, target, api, logfh):
+    """指向 site 内的符号链接合法。"""
+    di = Path(target) / "alias-1.0.dist-info"
+    di.mkdir(parents=True, exist_ok=True)
+    (di / "RECORD").write_text("alias/__init__.py,,\n")
+    mod = Path(target) / "alias"
+    mod.mkdir(exist_ok=True)
+    (mod / "__init__.py").write_text("x=1\n")
+    (Path(target) / "alias-link").symlink_to(mod, target_is_directory=True)
+    return True, ""
+pkgmgr.set_runner(symlink_inside_runner)
+r = pkgmgr.install(["alias==1.0"])
+check("site 内符号链接放行", r.get("ok"), str(r.get("error")))
 
 print("\n[7] 原生库预加载与只读")
 def native_runner(specs, target, api, logfh):
