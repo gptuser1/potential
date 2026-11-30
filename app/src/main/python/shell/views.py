@@ -1239,7 +1239,6 @@ function renderManage(){
     watchdogTimeout: 5, httpTimeout: 15, cardRefresh: 15,
   };
   $('#mgTitle').textContent = MSUB ? (MSUB_TITLE[MSUB] || '设置') : '设置';
-  $('#mgBack').style.display = MSUB ? '' : 'none';
 
   if(MSUB === 'exts') return renderMgExts(conf);
   if(MSUB === 'kernel') return renderMgKernel(conf);
@@ -3203,8 +3202,6 @@ __THEMES__
 <div class="sheet" id="manage" onclick="if(event.target===this)closeManage()">
   <div class="panel">
     <div class="ph">
-      <button class="ghost" id="mgBack" style="display:none"
-        onclick="mgBack()">返回</button>
       <b id="mgTitle">设置</b>
       <button class="ghost" onclick="manageLoad(this)">刷新</button>
       <button class="ghost" onclick="closeManage()">关闭</button>
