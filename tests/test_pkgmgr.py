@@ -143,6 +143,7 @@ def native_runner(specs, target, api, logfh):
     libdir = Path(target) / "chaquopy" / "lib"
     libdir.mkdir(parents=True, exist_ok=True)
     (libdir / "libfake.so").write_bytes(b"\x7fELF")
+    (libdir / "libfake_dep.so.3").write_bytes(b"\x7fELF")
     di = Path(target) / "np-1.0.dist-info"
     di.mkdir(parents=True, exist_ok=True)
     (Path(target) / "np").mkdir(exist_ok=True)
@@ -153,8 +154,14 @@ r = pkgmgr.install(["np==1.0"])
 check("原生安装成功", r.get("ok"), str(r))
 check("预加载失败被记录", bool(r.get("native", {}).get("failed")))
 import stat as _stat
-mode = (root / "pkg" / "site" / "np" / "x.py").stat().st_mode & 0o777
+site = root / "pkg" / "site"
+mode = (site / "np" / "x.py").stat().st_mode & 0o777
 eq("py 文件只读 0444", mode, 0o444)
+# 回归：带 ABI 版本后缀的 .so.3 必须被识别并同样设只读（本次修复核心）。
+names = [p.name for p in pkgmgr.native_libs(site)]
+check("native_libs 识别 .so.3", "libfake_dep.so.3" in names, str(names))
+mode3 = (site / "chaquopy" / "lib" / "libfake_dep.so.3").stat().st_mode & 0o777
+eq("so.3 文件只读 0444", mode3, 0o444)
 
 print("\n[7b] GitHub 下载走 gh-proxy 改写")
 check("github raw 挂代理",

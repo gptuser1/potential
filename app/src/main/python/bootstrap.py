@@ -170,8 +170,8 @@ def _mount_runtime_site(klog):
     """把运行时安装的 site 挂进解释器，并预加载它的原生依赖。
 
     sys.path 用 append：stdlib / 内置 requests+pillow / app / plugins 都排在前面，
-    运行时包只填缺口，不覆盖基线库。预加载用 RTLD_GLOBAL，让 numpy 这类
-    DT_NEEDED 指向 libopenblas.so 的扩展能找到符号。
+    运行时包只填缺口，不覆盖基线库。预加载交给 pkgmgr.preload_native，
+    与安装流程共用同一份匹配规则（含 .so.3 这类带版本后缀的库）。
     """
     try:
         st = pkgmgr.status()
@@ -184,22 +184,11 @@ def _mount_runtime_site(klog):
             return
         if str(p) not in sys.path:
             sys.path.append(str(p))
-        # 用 pkgmgr 的预加载逻辑（多轮按序，失败留痕）。
-        import ctypes
-        libs = sorted(p.glob("chaquopy/lib/*.so"))
-        pending = list(libs)
-        while pending:
-            progressed = False
-            for lib in pending[:]:
-                try:
-                    ctypes.CDLL(str(lib), mode=ctypes.RTLD_GLOBAL)
-                    pending.remove(lib)
-                    progressed = True
-                except OSError:
-                    pass
-            if not progressed:
-                break
-        klog.info(f"运行时包：site 已挂载（{len(libs)} 个 .so，{len(pending)} 个未加载）")
+        native = pkgmgr.preload_native(p)
+        klog.info(
+            f"运行时包：site 已挂载（{len(native['loaded'])} 个原生库已加载，"
+            f"{len(native['failed'])} 个失败：{', '.join(native['failed']) or '无'}）"
+        )
     except Exception:
         klog.error("运行时包 site 挂载失败\n" + traceback.format_exc())
 

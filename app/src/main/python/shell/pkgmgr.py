@@ -8,8 +8,10 @@
   * 包集合是声明式的：pkgs.json 存用户想要的顶层包，增删都重建整个 site，
     避免逐个删文件破坏原生依赖。
   * staging → site 原子替换，保留 site.prev 回滚。
-  * 原生依赖 .so 预加载（RTLD_GLOBAL），失败记录库名、不静默。
-  * Android 14+ 要求动态加载文件只读：.so/.py 设 0444。
+  * 原生依赖预加载（RTLD_GLOBAL）由 preload_native 统一处理，安装与启动
+    共用；匹配用 \\.so(\\.|$) 正则，覆盖 .so.3 这类带 ABI 版本后缀的库，
+    失败记录库名、不静默。
+  * Android 14+ 要求动态加载文件只读：原生库/.py 设 0444。
 
 沙箱里没有真正的 Chaquopy 环境，pip 执行走可注入的 runner；测试用假
 runner 覆盖解析/校验/替换/回滚/预加载的编排逻辑，真机路径靠诊断接口
@@ -349,16 +351,6 @@ def diagnose():
 # ---------------------------------------------------------------- pip 执行
 
 
-def _needs_libgfortran(target):
-    """numpy/scipy 用的 chaquopy-openblas 依赖 libgfortran.so.3，但 openblas
-    与 numpy 的 wheel 都未声明 chaquopy-libgfortran，pip 不会自动拉取。
-    装完检测：有 libopenblas.so 却缺 libgfortran 时需要补装。"""
-    libdir = Path(target) / "chaquopy" / "lib"
-    return (libdir / "libopenblas.so").is_file() and not list(
-        libdir.glob("libgfortran.so*")
-    )
-
-
 def _real_runner(specs, target, api, logfh):
     """进程内调用 patched pip。返回 (ok, error)。
 
@@ -405,15 +397,6 @@ def _real_runner(specs, target, api, logfh):
         code = run_pip(specs)
         if code not in (0, None):
             return False, f"pip 退出码 {code}"
-        # 补 pip 解析不到的隐式原生依赖（见 _needs_libgfortran）。
-        if _needs_libgfortran(target):
-            logfh.write(
-                "\n[补依赖] chaquopy-openblas 需要 libgfortran.so.3，"
-                "但 wheel 未声明，自动补装 chaquopy-libgfortran\n"
-            )
-            code = run_pip(["chaquopy-libgfortran"])
-            if code not in (0, None):
-                return False, f"补装 chaquopy-libgfortran 失败，pip 退出码 {code}"
     except BaseException:
         logfh.write(traceback.format_exc())
         return False, "pip 执行异常"
@@ -459,11 +442,32 @@ def _stat_site(path):
     return count, total
 
 
+# 原生库识别：与 Chaquopy importer 一致，覆盖 libopenblas.so 和
+# libgfortran.so.3 这类带 ABI 版本后缀的库。不能用 Path.suffix == ".so"
+# 或 glob("*.so")——那样会漏掉 ".so.3"。
+_NATIVE_RE = re.compile(r"\.so(\.|$)")
+
+
+def _is_native(name):
+    return bool(_NATIVE_RE.search(name))
+
+
+def native_libs(site):
+    """返回 site/chaquopy/lib 下所有原生库路径（按名排序）。
+
+    bootstrap 与安装流程共用这一个入口，避免两处匹配规则漂移。
+    """
+    return sorted(p for p in Path(site).glob("chaquopy/lib/*") if p.is_file() and _is_native(p.name))
+
+
 def _read_only(path):
-    """Android 14+ 动态代码加载要求 .so/.py 只读。"""
+    """Android 14+ 动态代码加载要求 .so/.py 只读。
+
+    .so 用 _is_native 识别（含 .so.3/.so.4），.py/.pyc 用后缀。
+    """
     n = 0
     for p in Path(path).rglob("*"):
-        if p.is_file() and p.suffix in (".so", ".py", ".pyc"):
+        if p.is_file() and (p.suffix in (".py", ".pyc") or _is_native(p.name)):
             try:
                 p.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)  # 0444
                 n += 1
@@ -472,13 +476,14 @@ def _read_only(path):
     return n
 
 
-def _preload_native(path):
-    """按依赖顺序预加载 chaquopy/lib/*.so（RTLD_GLOBAL）。
+def preload_native(site):
+    """按依赖顺序预加载原生库（RTLD_GLOBAL），返回 {loaded, failed}。
 
-    多轮尝试解决 libgfortran → libopenblas 的依赖顺序；加载失败返回库名，
-    由调用方决定禁用包还是提示，绝不静默。
+    多轮尝试解决 libgfortran.so.3 → libopenblas.so → 其余 的依赖顺序；
+    加载失败返回库名，由调用方决定禁用包还是提示，绝不静默。
+    公开给 bootstrap 在启动时调用（安装时的预加载走同一份逻辑）。
     """
-    libs = sorted(Path(path).glob("chaquopy/lib/*.so"))
+    libs = native_libs(site)
     if not libs:
         return {"loaded": [], "failed": []}
     loaded, pending = [], list(libs)
@@ -553,7 +558,7 @@ def install(specs):
             _read_only(site_dir)
 
             _set_state(stage="预加载原生库")
-            native = _preload_native(site_dir)
+            native = preload_native(site_dir)
 
             _set_state(stage="原子替换")
             # site -> site.prev -> 新 site；任一步失败都回滚。
