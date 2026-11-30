@@ -312,6 +312,8 @@ def _api(method, parts, qs, body, headers) -> Response:
             return json_response(pkgmgr.diagnose())
         if parts == ["pkgs", "catalog"] and method == "GET":
             return json_response(pkgmgr.catalog())
+        if parts == ["pkgs", "catalog", "refresh"] and method == "POST":
+            return json_response(pkgmgr.refresh_catalog())
         if parts == ["pkgs", "config"] and method == "GET":
             return json_response(pkgmgr.config_state())
         if parts == ["pkgs", "config"] and method == "POST":
@@ -347,7 +349,7 @@ def _api(method, parts, qs, body, headers) -> Response:
                 target=action, daemon=True, name="pkg-install"
             ).start()
             return json_response({"ok": True, "started": True})
-        return error(404, "只支持 GET /api/pkgs 与 add / remove / reset / status / diagnose / catalog / config / clear-cache")
+        return error(404, "只支持 GET /api/pkgs 与 add / remove / reset / status / diagnose / catalog / catalog/refresh / config / clear-cache")
 
     # /api/topology
     if parts == ["topology"] and method == "GET":

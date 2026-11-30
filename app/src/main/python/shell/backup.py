@@ -83,7 +83,7 @@ def create(kernel) -> dict:
                 if f.is_file():
                     zf.write(f, name)
             # 运行时包的声明与下载源配置（site 产物不进包，恢复后按需重装）。
-            for name in ("pkgs.json", "config.json"):
+            for name in ("pkgs.json", "config.json", "catalog.json"):
                 f = Path(kernel.data_dir) / "pkg" / name
                 if f.is_file():
                     zf.write(f, f"pkg/{name}")
@@ -345,10 +345,10 @@ def _replace_files(data_dir: Path, root: Path):
                 dst.unlink()
             except OSError:
                 pass
-    # 运行时包声明与下载源配置：恢复到 pkg/ 子目录，
+    # 运行时包声明、下载源配置与包目录缓存：恢复到 pkg/ 子目录，
     # 删掉旧 lock 让下次安装重新解析、重载配置。
     pkg_dir = data_dir / "pkg"
-    for name in ("pkgs.json", "config.json"):
+    for name in ("pkgs.json", "config.json", "catalog.json"):
         pkg_src = root / "pkg" / name
         if pkg_src.is_file():
             pkg_dir.mkdir(parents=True, exist_ok=True)

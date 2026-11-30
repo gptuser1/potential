@@ -1140,7 +1140,14 @@ class MainActivity : AppCompatActivity() {
         }
         val top = stack.lastOrNull()
         if (top == null) {
-            super.onBackPressed()
+            // 桌面在顶层：先让 JS 逐层回退（模态层 → 设置二级页 → 设置根 →
+            // 编辑态）；都退完了才真正退出 APP。evaluateJavascript 是异步的，
+            // 所以用回调结果决定是否退出。
+            desk.evaluateJavascript("!!(window.__deskBack && window.__deskBack())") { r ->
+                if (r.trim() != "true" && !isFinishing && !isDestroyed) {
+                    runOnUiThread { super.onBackPressed() }
+                }
+            }
             return
         }
         // 先退扩展内部的页面历史，退到底了才退出扩展

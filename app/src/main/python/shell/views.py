@@ -320,6 +320,10 @@ pre{
 .chips span{font-size:10.5px;color:#93A0AE;background:#12171D;
   border:1px solid var(--line);border-radius:6px;padding:1px 6px}
 .chips span.none{color:#5C6773;background:transparent}
+/* 运行时包清单 chip：紧凑、不斜体 */
+.chip{font-size:11px;line-height:1.5;padding:3px 9px;border-radius:7px;
+  background:#12171D;border:1px solid var(--line);color:#C7D1DC}
+.chip em{font-style:normal;opacity:.6;font-size:10.5px}
 .mgacts{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
 .mgacts button{padding:5px 10px;font-size:12px;border-radius:8px}
 .mgacts .danger{margin-left:auto}
@@ -1221,14 +1225,6 @@ function renderMgRoot(conf){
   const running = list.filter(e => e.enabled && e.state === 'running').length;
   const total = (MANAGE.storage || {}).total || 0;
   const groups = [
-    setGroup('扩展', [
-      setRow('▦', '管理扩展', '启停、权限、体积与删除',
-        `${list.length} 个 · ${running} 运行中`, "mgGo('exts')"),
-      setRow('＋', '创建扩展', '按步骤填清单、代码与页面', '', 'openWizard()'),
-      setRow('⇣', '扩展仓库', '从远端获取与更新扩展', '', 'openRepo()'),
-      setRow('⤒', '导入 zip', '从本地文件安装一个扩展', '', 'doImport()'),
-      setRow('↻', '重新扫描', '刷新插件目录里的扩展列表', '', 'refresh(this)'),
-    ]),
     setGroup('运行时', [
       setRow('⚙', '内核参数', '看门狗 / HTTP 超时 / 重启与缓存',
         `看门狗 ${conf.watchdogTimeout || 5}s`, "mgGo('kernel')"),
@@ -1236,9 +1232,10 @@ function renderMgRoot(conf){
       setRow('◈', '运行时包', '不重编译 APK 安装 Python 包（实验性）',
         (DATA.pkgInstalled || []).length ? `${DATA.pkgInstalled.length} 个` : '', "mgGo('pkgs')"),
     ]),
-    setGroup('个性化', [
-      setRow('◈', '外观与桌面', '主题 / 视图 / 图标密度 / 字体 / 分组',
-        persSummary(), "mgGo('pers')"),
+    setGroup('扩展', [
+      setRow('▦', '管理扩展', '启停、权限、体积与删除、创建与导入',
+        `${list.length} 个 · ${running} 运行中`, "mgGo('exts')"),
+      setRow('⇣', '扩展仓库', '从远端获取与更新扩展', '', 'openRepo()'),
     ]),
     setGroup('数据', [
       setRow('▤', '存储', '代码、数据、日志与缓存占用',
@@ -1246,6 +1243,10 @@ function renderMgRoot(conf){
       setRow('◫', '挂载卷', '把授权的文件夹映射成扩展可见的卷',
         (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '', "mgGo('mounts')"),
       setRow('⤓', '备份与恢复', '全量备份、整份恢复、换机迁移', '', "mgGo('backup')"),
+    ]),
+    setGroup('个性化', [
+      setRow('◈', '外观与桌面', '主题 / 视图 / 图标密度 / 字体 / 分组',
+        persSummary(), "mgGo('pers')"),
     ]),
     setGroup('关于', [
       setRow('ⓘ', '关于 Potential', '程序信息、版本与运行环境',
@@ -1455,7 +1456,8 @@ function renderMgExts(conf){
     </div>
     <div class="mgtop">
       <button class="primary" onclick="openWizard()">创建扩展</button>
-      <button onclick="openRepo()">扩展仓库</button>
+      <button onclick="doImport()">导入 zip</button>
+      <button class="ghost" onclick="refresh(this)">重新扫描</button>
       <span class="grow"></span>
       <button class="ghost" onclick="setSort('size')">按体积</button>
       <button class="ghost" onclick="setSort('name')">按名称</button>
@@ -1668,6 +1670,35 @@ async function mountRemove(name, btn){
 let PKG_STATUS = null;
 let PKG_CATALOG = null;
 let PKG_CFG = null;
+let PKG_SEARCH = '';
+
+// 刷新全量包目录（联网抓两个专有源），完成后重绘。
+async function pkgRefreshCatalog(btn){
+  if(btn) btn.disabled = true;
+  try{
+    const d = await api('/api/pkgs/catalog/refresh', {method:'POST'});
+    toast(d.ok ? `目录已更新：${d.count} 个包` : ('刷新失败：' + (d.error || '未知原因')), 3200);
+    const cat = await api('/api/pkgs/catalog');
+    PKG_CATALOG = cat;
+    renderMgPkgs(PKG_STATUS || {}, cat, null);
+  }catch(e){ toast('刷新失败：' + e.message, 3200); }
+  finally{ if(btn) btn.disabled = false; }
+}
+
+// 全量包搜索：输入时局部重绘清单区，不动安装状态。
+function pkgSearch(v){
+  PKG_SEARCH = v || '';
+  const box = $('#pkgAllList');
+  if(!box) return;
+  const all = (PKG_CATALOG && PKG_CATALOG.all) || [];
+  const q = PKG_SEARCH.trim().toLowerCase();
+  const hits = q ? all.filter(n => n.includes(q)).slice(0, 60) : [];
+  box.innerHTML = q
+    ? (hits.length
+        ? hits.map(n => `<button class="chip" onclick="pkgFill(${jsq(n)})">${esc(n)}</button>`).join('')
+        : '<span class="snote">没有匹配的包</span>')
+    : '<span class="snote">输入包名搜索全部可安装包</span>';
+}
 
 async function mgPkgsLoad(){
   const el = $('#manageBody');
@@ -1707,6 +1738,10 @@ function mgPkgsPoll(){
 function renderMgPkgs(st, cat, diag, polling){
   diag = diag || PKG_DIAG || {};
   const busy = st.state === 'running';
+  const catAll = cat.all || [];
+  const catTs = cat.catalog_ts || 0;
+  const catStale = !!cat.catalog_stale;
+  const catErr = cat.catalog_error || '';
   const installed = st.installed || [];
   const instRows = installed.map(v =>
     `<div class="srow"><div class="shd"><b>${esc(v.name)}</b><span>${esc(v.version)}</span></div>
@@ -1715,7 +1750,7 @@ function renderMgPkgs(st, cat, diag, polling){
 
   const verified = (cat.verified || []).map(v =>
     `<button class="chip" onclick="pkgFill(${jsq(v.name + '==' + v.version)})" title="${esc(v.note)}">
-       ${esc(v.name)} <em style="opacity:.6">${esc(v.version)}·${v.kind === 'native' ? '原生' : '纯Python'}</em></button>`
+       ${esc(v.name)} <em>${esc(v.version)}</em></button>`
   ).join('');
 
   const diagOk = diag.ok;
@@ -1745,8 +1780,18 @@ function renderMgPkgs(st, cat, diag, polling){
         onclick="pkgAdd(this)">${busy ? '安装中…' : '＋ 添加并安装'}</button></div>
     </div>
     <div class="srow">
-      <div class="shd"><b>推荐清单</b><span>cp310 · arm64</span></div>
+      <div class="shd"><b>可安装清单</b><span>cp310 · arm64</span></div>
       <div class="chips" style="padding:6px 0;border:0;background:none">${verified || '加载中…'}</div>
+    </div>
+    <div class="srow">
+      <div class="shd"><b>全部可安装包</b><span>${catAll.length ? catAll.length + ' 个' : '未缓存'}</span></div>
+      <input class="mntin" id="pkgSearchIn" maxlength="60" placeholder="输入包名搜索"
+        value="${esc(PKG_SEARCH)}" autocapitalize="off" autocomplete="off" spellcheck="false"
+        oninput="pkgSearch(this.value)">
+      <div class="chips" id="pkgAllList" style="padding:6px 0;border:0;background:none;max-height:180px;overflow:auto"></div>
+      <div class="smeta">${catStale ? '目录未缓存或已过期，点下面按钮更新' :
+        '目录更新于 ' + new Date(catTs * 1000).toLocaleString()}${catErr ? ' · ' + esc(catErr) : ''}</div>
+      <div class="sacts"><button class="ghost" onclick="pkgRefreshCatalog(this)">刷新目录</button></div>
     </div>
     <div class="sh"><span>已安装</span><em>${installed.length} 个</em></div>
     ${instRows}
@@ -1757,8 +1802,9 @@ function renderMgPkgs(st, cat, diag, polling){
       <button class="ghost" onclick="pkgClearCache(this)">清理下载缓存</button>
       <button class="ghost" onclick="pkgReset(this)" ${busy ? 'disabled' : ''}>清空运行时包</button>
     </div>
-    <div class="snote" style="margin-top:14px">原生包需预加载 .so，兼容性以真机自检为准；
+    <div class="snote" style="margin-top:14px">带 C 扩展的包需预加载 .so，兼容性以真机自检为准；
       不同扩展共享同一套版本。Chaquopy / Py Extra 是 Android wheel 专有源，固定保留。</div>`;
+  pkgSearch(PKG_SEARCH);
 }
 
 // 镜像配置：索引源 + GitHub 代理，预设可选 + 自定义，仿仓库线路交互。
@@ -2917,6 +2963,24 @@ function renderTopo(d, sel){
 load();
 // 宿主切回桌面时会调这个（多 WebView 时页面不会重新挂载）
 window.__onShow = () => { load(); };
+
+// 系统返回键：由宿主先问桌面。按最上层优先逐层回退，返回 true 表示
+// 已消费；返回 false 表示桌面没有可退的层，宿主再决定退出 APP。
+window.__deskBack = () => {
+  const on = id => $('#' + id).classList.contains('on');
+  // 模态层：从后往前（后开的盖在上面）
+  if(on('wizard')){ closeWizard(); return true; }
+  if(on('repo')){ closeRepo(); return true; }
+  if(on('editor')){ closeEditor(); return true; }
+  if(on('menu')){ closeMenu(); return true; }
+  if(on('log')){ closeLog(); return true; }
+  if(on('manage')){
+    if(MSUB){ mgBack(); return true; }   // 二级页 → 设置根
+    closeManage(); return true;          // 设置根 → 关设置
+  }
+  if(EDITING){ toggleEdit(false); return true; }  // 编辑态 → 完成
+  return false;
+};
 addEventListener('pageshow', e => { if(e.persisted) load(); });
 document.addEventListener('visibilitychange', () => { if(!document.hidden) load(); });
 

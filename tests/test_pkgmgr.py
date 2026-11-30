@@ -221,6 +221,37 @@ check("代理直连不改写",
       pkgmgr._proxy_github("https://github.com/o/r/x.whl") ==
       "https://github.com/o/r/x.whl")
 
+print("\n[10] 动态 catalog")
+# 解析两种 simple index 格式
+html1 = '<a href="/numpy/">numpy</a><a href="scipy/">scipy</a><a href="/">Parent Directory</a>'
+eq("解析 Apache 式索引", pkgmgr._parse_index(html1), {"numpy", "scipy"})
+html2 = '<tr><td><a href="argon2-cffi-bindings/">argon2-cffi-bindings</a></td></tr>' \
+        '<tr><td><a href="bcrypt/">bcrypt</a></td></tr>'
+eq("解析表格式索引", pkgmgr._parse_index(html2), {"argon2-cffi-bindings", "bcrypt"})
+eq("包名规范化", pkgmgr._parse_index('<a href="Zope_Interface/">Zope.Interface</a>'), {'zope-interface'})
+# 用假抓取避免联网，验证落盘 + TTL 字段
+_orig_fetch = pkgmgr._fetch_index
+pkgmgr._fetch_index = lambda url: {"numpy", "msgpack"} if "chaquo" in url else {"bcrypt", "lxml"}
+r = pkgmgr.refresh_catalog()
+check("刷新成功", r.get("ok"), str(r))
+eq("合并去重计数", r.get("count"), 4)
+cat = pkgmgr.catalog()
+eq("catalog.all 落地", cat.get("all"), ["bcrypt", "lxml", "msgpack", "numpy"])
+check("catalog 有时间戳", cat.get("catalog_ts", 0) > 0)
+check("catalog 未过期", cat.get("catalog_stale") is False)
+eq("catalog 来源计数", cat.get("catalog_sources"), {"chaquo": 2, "py-extra": 2})
+check("catalog.json 已落盘", (root / "pkg" / "catalog.json").is_file())
+# 部分源失败仍成功
+pkgmgr._fetch_index = lambda url: (_ for _ in ()).throw(OSError("network")) if "py-extra" in url else {"numpy"}
+r2 = pkgmgr.refresh_catalog()
+check("部分源失败仍 ok", r2.get("ok"), str(r2))
+check("部分源失败有 error", bool(r2.get("error")))
+# 全部失败
+pkgmgr._fetch_index = lambda url: (_ for _ in ()).throw(OSError("down"))
+r3 = pkgmgr.refresh_catalog()
+check("全部源失败返回失败", r3.get("ok") is False, str(r3))
+pkgmgr._fetch_index = _orig_fetch
+
 print("\n======== 结果 ========")
 print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")
 if FAILS:

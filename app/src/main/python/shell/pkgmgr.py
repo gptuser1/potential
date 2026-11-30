@@ -710,16 +710,101 @@ def clear_cache():
         return {"ok": True}
 
 
-def catalog():
-    """可安装库清单：返回内置已验证清单（静态），不联网抓索引。
+# ---------------------------------------------------------------- 动态目录
+# 抓两个 Android 专有源的 simple index 包名，缓存到 catalog.json。
+# PyPI 主源包量太大（数十万），不在手机上抓；纯 Python 包走主索引按需装。
+_CATALOG_TTL = 24 * 60 * 60          # 缓存有效期（秒）
+_CATALOG_SOURCES = (
+    ("chaquo", "https://chaquo.com/pypi-13.1/"),
+    ("py-extra", "https://ririv.github.io/py-extra-wheels/"),
+)
+_PKG_LINK_RE = re.compile(r'<a\s+href="/?([^"/?#]+)/?"[^>]*>\s*([^<]+?)\s*</a>', re.I)
 
-    真机第一版先给稳定清单；动态抓索引放第二阶段。
+
+def _catalog_path():
+    return _root / "catalog.json"
+
+
+def _parse_index(html):
+    """从 simple index 页提取包名（大小写规范化的 PyPI 名）。"""
+    names = set()
+    for href, text in _PKG_LINK_RE.findall(html):
+        name = (text or href).strip().rstrip("/")
+        if not name or "/" in name or "?" in name or name.lower() in ("parent directory", ".."):
+            continue
+        if name.endswith(".whl") or name.endswith(".gz"):
+            continue
+        names.add(re.sub(r"[-_.]+", "-", name).lower())
+    return names
+
+
+def _fetch_index(url):
+    """抓一个 simple index，返回包名集合。失败抛异常给调用方。"""
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "PotentialPkgMgr/1.0"})
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        html = resp.read(4 * 1024 * 1024).decode("utf-8", "replace")
+    return _parse_index(html)
+
+
+def refresh_catalog():
+    """联网重抓两个专有源的包名，写 catalog.json。返回 {ok, count, ts, error}。"""
+    all_names, sources = set(), {}
+    errors = []
+    for label, url in _CATALOG_SOURCES:
+        try:
+            names = _fetch_index(url)
+            sources[label] = len(names)
+            all_names |= names
+        except Exception as e:
+            errors.append(f"{label}: {e}")
+    if not all_names:
+        return {"ok": False, "count": 0, "ts": 0,
+                "error": "全部源抓取失败：" + "；".join(errors)}
+    import time
+    payload = {
+        "ts": int(time.time()),
+        "sources": sources,
+        "packages": sorted(all_names),
+        "error": "；".join(errors) or None,
+    }
+    try:
+        _catalog_path().write_text(
+            json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        return {"ok": False, "count": len(all_names), "ts": payload["ts"],
+                "error": f"写缓存失败：{e}"}
+    return {"ok": True, "count": len(all_names), "ts": payload["ts"],
+            "error": payload["error"]}
+
+
+def _load_catalog():
+    """读缓存；不存在或损坏返回 None。"""
+    try:
+        return json.loads(_catalog_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def catalog():
+    """可安装库清单：已验证清单 + 动态抓到的全量包名。
+
+    verified 保持静态（人工确认过版本/兼容性）；all 来自 catalog.json 缓存，
+    过期由前端提示刷新，不在读取时联网。
     """
     cfg = _cfg or DEFAULTS
+    cache = _load_catalog()
+    import time
+    stale = not cache or (time.time() - cache.get("ts", 0)) > _CATALOG_TTL
     return {
         "ok": True,
         "indexes": [cfg["index"]] + list(_EXTRA_INDEXES),
         "verified": VERIFIED,
+        "all": (cache or {}).get("packages", []),
+        "catalog_ts": (cache or {}).get("ts", 0),
+        "catalog_sources": (cache or {}).get("sources", {}),
+        "catalog_stale": stale,
+        "catalog_error": (cache or {}).get("error"),
     }
 
 
