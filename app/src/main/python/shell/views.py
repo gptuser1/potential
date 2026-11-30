@@ -327,6 +327,10 @@ pre{
 .mgacts{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
 .mgacts button{padding:5px 10px;font-size:12px;border-radius:8px}
 .mgacts .danger{margin-left:auto}
+.mgdeps{font-size:11px;color:var(--ok);margin-top:7px}
+.mgdeps.bad{color:#ff9b6b}
+.mgdephelp{font-size:11px;color:var(--dim);margin-top:8px}
+.mgdephelp a{color:var(--accent);cursor:pointer}
 .bkbox{margin-top:8px}
 
 /* 设置：根目录分组列表 + 二级页 */
@@ -466,6 +470,10 @@ pre{
 .rpmeta b{font-size:14px;font-weight:550}
 .rpmeta span{display:block;color:var(--dim);font-size:11.5px;margin-top:1px}
 .rpmeta p{margin:3px 0 0;color:#8f9aa8;font-size:12px;line-height:1.5}
+.rpmeta p.rpdeps{color:#7f8b99;font-size:11px}
+.rpmeta p.rpdeps em{font-style:normal}
+.rpmeta p.rpdeps em.ok{color:var(--ok)}
+.rpmeta p.rpdeps em.miss{color:#ff9b6b}
 .rprow button{flex:0 0 auto;padding:7px 12px;font-size:12.5px}
 .rpwarn{
   border:1px solid #4a2f2f;background:#1d1414;color:#e2a0a0;
@@ -1423,6 +1431,15 @@ function renderMgExts(conf){
     const chips = perms.length
       ? perms.map(p => `<span>${esc(p)}</span>`).join('')
       : '<span class="none">无权限</span>';
+    const deps = e.deps || [];
+    const dep = e.depsState;
+    const depBad = dep && !dep.ok;
+    const depLine = deps.length
+      ? `<div class="mgdeps${depBad ? ' bad' : ''}">库依赖：${deps.map(d => esc(d)).join('、')}${
+          depBad ? ' · 缺 ' + esc((dep.missing || []).concat(dep.unknown || []).join('、'))
+                 : (dep && dep.ok ? ' · 已就绪' : '')}</div>`
+      : '';
+    const canEnable = e.enabled || (dep ? dep.ok : true);
     return `<div class="mgrow ${e.enabled ? '' : 'dis'}">
       <div class="mghd"><b>${esc(e.name || e.id)}</b>
         <span class="badge ${bcls}">${esc(badge)}</span>
@@ -1431,17 +1448,20 @@ function renderMgExts(conf){
       <div class="mgmeta"><code>${esc(e.id)}</code> · v${esc(e.version || '?')}
         ${e.error ? ' · ' + esc(e.error) : ''}</div>
       <div class="chips">${chips}</div>
+      ${depLine}
       <div class="mgacts">
         <button class="ghost" onclick="openExt('${esc(e.id)}','/')"
           ${e.enabled ? '' : 'disabled'}>打开</button>
         <button class="${e.enabled ? 'danger' : 'primary'}"
-          onclick="${e.enabled ? 'disableExt' : 'enableExt'}('${esc(e.id)}', this)">
-          ${e.enabled ? '禁用' : '启用'}</button>
+          onclick="${e.enabled ? 'disableExt' : 'enableExt'}('${esc(e.id)}', this)"
+          ${e.enabled ? '' : (canEnable ? '' : 'disabled')}>${
+          e.enabled ? '禁用' : (canEnable ? '启用' : '缺依赖')}</button>
         <button class="ghost" onclick="openEditor('${esc(e.id)}')">编辑</button>
         <button class="ghost" onclick="showLogs('${esc(e.id)}')">日志</button>
         <button class="ghost danger"
           onclick="confirmAct(this,'确认删除',() => delExtManage('${esc(e.id)}', this))">删除</button>
       </div>
+      ${depBad ? `<div class="mgdephelp">到 <a onclick="mgGo('pkgs')">设置 → 运行时包</a> 安装缺失的库后，刷新即可启用</div>` : ''}
     </div>`;
   }).join('') : '<div class="snote">还没有扩展。</div>';
 
@@ -1539,6 +1559,10 @@ function refreshStorage(){
 /** 把卷名变成可嵌进 onclick="" 的 JS 单引号字面量。卷名不含反斜杠与斜杠。 */
 function jsq(s){ return "'" + String(s).split("'").join("\\\\'")
   .replace(/"/g,'&quot;').replace(/</g,'&lt;') + "'" }
+
+/** 包名规范化：小写、下划线/点统一成连字符，去掉版本约束（与 pkgmgr._norm_pkg 对齐）。 */
+function normPkg(s){ return String(s||'').trim().toLowerCase()
+  .split(/[<>=!~\[\s]/)[0].replace(/_/g,'-').replace(/\./g,'-') }
 
 function renderMgMounts(){
   const list = DATA.mounts || [];
@@ -2509,20 +2533,37 @@ function repoRender(){
     if(!idx.extensions.length){
       html += '<div class="snote">仓库清单为空。</div>';
     }
+    const installedPkgs = {};
+    (DATA.pkgInstalled || []).forEach(p => { installedPkgs[normPkg(p.name)] = true; });
+    const baselinePkgs = {requests: true, pillow: true};
     html += idx.extensions.map(e => {
       const cur = installed[e.id];
       const same = cur && cur.version === e.version;
       const label = cur ? (same ? '重新获取' : '更新') : '获取';
       const now = cur ? ` · 已装 v${esc(cur.version)}` : '';
+      const deps = e.deps || [];
+      const need = deps.filter(d => {
+        const n = normPkg(d);
+        return !baselinePkgs[n] && !installedPkgs[n];
+      });
+      const depLine = deps.length
+        ? `<p class="rpdeps">依赖：${deps.map(d => esc(d)).join('、')}${
+            need.length ? ' <em class="miss">缺 ' + need.map(d => esc(d)).join('、') + '</em>' : ' <em class="ok">已就绪</em>'
+          }</p>`
+        : '';
+      const block = need.length
+        ? `<button class="ghost" onclick="toast('请先到 设置 → 运行时包 安装：' + ${jsq(need.join('、'))}, 4000)">缺依赖</button>`
+        : `<button class="${same ? 'ghost' : 'primary'}"
+            onclick="confirmAct(this,'确认获取',() => repoInstall('${esc(e.id)}', this))">${label}</button>`;
       return `
         <div class="rprow">
           <div class="rpmeta">
             <b>${esc(e.name)}</b>
             <span>${esc(e.id)} · v${esc(e.version)}${now}</span>
             <p>${esc(e.description || '（没有说明）')}</p>
+            ${depLine}
           </div>
-          <button class="${same ? 'ghost' : 'primary'}"
-            onclick="confirmAct(this,'确认获取',() => repoInstall('${esc(e.id)}', this))">${label}</button>
+          ${block}
         </div>`;
     }).join('');
   }

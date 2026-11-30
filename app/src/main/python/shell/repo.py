@@ -586,6 +586,18 @@ def _entry(raw) -> dict:
         perms = []
     perms = [str(p) for p in perms if isinstance(p, str)][:20]
 
+    # 运行时库依赖：仓库清单里声明，供"获取前"门控。只做格式过滤，
+    # 白名单与是否已装由 pkgmgr.check_deps 判断。
+    deps_raw = raw.get("deps")
+    deps = []
+    if isinstance(deps_raw, list):
+        for d in deps_raw[:24]:
+            if isinstance(d, str):
+                s = d.strip()
+                # 与 manifest.DEP_RE 同规则：包名[==版本]，挡住空格等注入字符
+                if s and len(s) <= 120 and mf.DEP_RE.match(s) and s not in deps:
+                    deps.append(s)
+
     color = str(raw.get("color") or "").strip()
     if not mf.COLOR_RE.match(color):
         color = mf.DEFAULT_COLOR
@@ -597,6 +609,7 @@ def _entry(raw) -> dict:
         "description": str(raw.get("description") or "")[:300],
         "color": color,
         "permissions": perms,
+        "deps": deps,
         "path": path,
         "files": clean,
     }
@@ -628,6 +641,18 @@ def _install_locked(kernel, ext_id: str) -> dict:
     entry = next((e for e in index["extensions"] if e["id"] == ext_id), None)
     if entry is None:
         raise RepoError(f"仓库里没有扩展 {ext_id or '(空)'}", 404)
+
+    # 获取前门控：清单声明了运行时库依赖但 APP 还没装齐时，直接拒绝下载，
+    # 并告诉用户缺哪些库、去哪装。这样不会拿到一个装完却禁用的扩展。
+    from . import pkgmgr
+    dep = pkgmgr.check_deps(entry.get("deps", []))
+    if not dep["ok"]:
+        missing = dep["missing"] + dep["unknown"]
+        raise RepoError(
+            "缺少运行时库：" + "、".join(missing)
+            + "（请到 设置 → 运行时包 安装后重试）",
+            409,
+        )
 
     files = {}
     total = 0

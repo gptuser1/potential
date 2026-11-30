@@ -121,6 +121,7 @@ python3.10 tools/dev_server.py --port 31001 --plugins ./plugins --data ./data
 | `type` | 否 | string | `app`（默认，普通扩展）或 `theme`（主题包，不占桌面图标；详见 [THEMES.md](THEMES.md)） |
 | `theme` | 否 | string | 主题包 CSS 路径，相对扩展根；配合 `type: theme` 使用 |
 | `permissions` | 是 | array | 权限字符串数组，可为空 `[]` |
+| `deps` | 否 | array | 运行时库依赖，如 `["matplotlib", "numpy==1.26.2"]`；详见 [2.6](#26-运行时库依赖) |
 | `web` | 否 | string | 界面入口文件，相对扩展根；有它才会显示网页 |
 | `icon` | 否 | string | 图标路径，相对扩展根 |
 | `color` | 否 | string | 主题色 `#RRGGBB`，默认 `#4C8DFF` |
@@ -175,6 +176,40 @@ python3.10 tools/dev_server.py --port 31001 --plugins ./plugins --data ./data
 - `permissions` 不是字符串数组
 
 `icon` 不存在不会阻断加载，只是桌面显示默认图标。错误原因会显示在扩展页面和设置页里。
+
+### 2.6 运行时库依赖
+
+扩展可以声明它需要哪些运行时 Python 库。APP 负责检测和门控，扩展本身不检查——
+这样扩展只管"我要什么"，装不装、能不能启用由 APP 统一决定。
+
+```json
+"deps": ["matplotlib", "numpy==1.26.2"]
+```
+
+**允许的库（有限列表）**
+
+依赖库只能来自下面两份来源，写别的名字会被判为"未知库"，扩展无法启用：
+
+- **基线库**（随 APK 内置，永远可用、无需安装）：`requests`、`pillow`
+- **可安装库**（设置 → 运行时包 里能装的）：`numpy`、`scipy`、`pandas`、
+  `matplotlib`、`lxml`、`cryptography`、`zstandard`、`msgpack`、`cffi`、`pyyaml`
+  ——以设置页"可安装清单"为准（源码见 `pkgmgr.VERIFIED`）
+
+版本约束（`==1.26.2`）只用于展示提示，**不强制比对版本**，只检查库是否已装。
+开发与真机验证时的库版本以 APP 的清单为准（全局单版本）。
+
+**门控行为**
+
+- **获取前**：从扩展仓库获取时，仓库清单（`index.json`）里的 `deps` 会被 APP 检查；
+  缺库则直接拒绝获取并提示缺哪些库，不会拿到一个装完却禁用的扩展。
+- **启用时**：点"启用"时再次检查；缺库则拒绝启用并提示到"设置 → 运行时包"安装。
+- **加载时**：即便绕过界面直接触发加载，缺库也不会 import 扩展代码，状态显示缺库原因。
+- **满足后**：装齐库、刷新页面即可启用，无需重装扩展。
+
+manifest.json 和仓库 index.json 条目的 `deps` 都要写，保持版本一致。
+
+原生库（带 `.so`，如 matplotlib/numpy）由运行时包机制预加载依赖，兼容性以真机为准；
+纯 Python 库（如 requests）随 APK 内置。绘图类扩展可参考 `potential-extensions/matplotlib`。
 
 ---
 

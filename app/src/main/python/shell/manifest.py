@@ -26,6 +26,10 @@ ICON_TYPES = {
 }
 ICON_MAX = 512 * 1024
 
+# 扩展声明的运行时库依赖：限制条数与单条长度，防止清单被塞进超长数组。
+MAX_DEPS = 24
+DEP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\s*(==|>=|<=|~=|!=|>|<)\s*[A-Za-z0-9][A-Za-z0-9._*+!-]*)?$")
+
 # 和 server._static 的黑名单一致：这些目录不对外，图标也不例外。
 _BLOCKED_DIRS = {"data", "__pycache__", ".backup", ".git"}
 
@@ -100,6 +104,10 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
     if not isinstance(perms, list) or not all(isinstance(p, str) for p in perms):
         raise ManifestError("bad-permissions", "permissions 必须是字符串数组")
 
+    # deps：可选，运行时库依赖。只做格式校验；白名单与"是否已装"由 pkgmgr
+    # 在门控时判断（manifest 层不 import pkgmgr，避免扫描阶段耦合）。
+    deps = _deps(raw.get("deps"))
+
     web = raw.get("web")
     if web is not None:
         if not isinstance(web, str) or not web.strip():
@@ -135,9 +143,30 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
         "color": color,
         "description": str(raw.get("description") or "").strip(),
         "permissions": list(perms),
+        "deps": deps,
         "desktop": _desktop(raw.get("desktop")),
         "shortcuts": _shortcuts(raw.get("shortcuts")),
     }
+
+
+def _deps(raw) -> list:
+    """运行时库依赖声明。格式不对就整条丢掉，不让一个坏 deps 阻断扩展加载。
+
+    允许的形态和 pip spec 一致：包名[==版本]，和设置页 install 的输入同步。
+    白名单/是否已装由 pkgmgr.check_deps 在门控阶段判断。
+    """
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for item in raw[:MAX_DEPS]:
+        if not isinstance(item, str):
+            continue
+        s = item.strip()
+        if not s or len(s) > 120 or not DEP_RE.match(s):
+            continue
+        if s not in out:
+            out.append(s)
+    return out
 
 
 def _shortcuts(raw) -> list:

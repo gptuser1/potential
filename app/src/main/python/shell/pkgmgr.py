@@ -187,6 +187,63 @@ def _proxy_github(url):
 
 MAX_SPEC_BYTES = 200
 MAX_SPECS = 50
+
+# 扩展可以声明的运行时库白名单。规则：
+#   - 基线库（随 APK 内置，永远可用，不需要安装）：requests / pillow。
+#   - 可安装库：VERIFIED 清单里的包（见文件末尾），扩展只能依赖这些"有限列表"。
+# 这样扩展写 deps 时不会指向任意包，APP 能保证白名单内的库要么内置、要么可装。
+BASELINE_PKGS = frozenset({"requests", "pillow"})
+
+
+def _norm_pkg(name):
+    """包名规范化：小写、下划线/点统一成连字符，去掉版本约束。"""
+    n = str(name or "").strip().lower()
+    n = re.split(r"[<>=!~\[\s]", n, 1)[0]
+    return n.replace("_", "-").replace(".", "-")
+
+
+def allowed_pkgs():
+    """扩展可声明的全部库名（基线 + 可安装清单），供校验与文档展示。"""
+    out = set(BASELINE_PKGS)
+    out |= {_norm_pkg(v["name"]) for v in VERIFIED}
+    return sorted(out)
+
+
+def check_deps(deps):
+    """检查扩展声明的库依赖是否满足。
+
+    deps 是包名数组（可带版本，版本只用于提示、不强制比对）。返回：
+      ok        — 全部满足
+      missing   — 需要安装但还没装的包名（原始声明）
+      unknown   — 不在白名单里的包名（不被允许，视为不满足）
+      satisfied — 已满足的包名
+    未初始化（_state is None）时仍可判断基线库，运行时库一律算缺失。
+    """
+    if not isinstance(deps, list):
+        deps = []
+    try:
+        installed = {_norm_pkg(p["name"]) for p in _installed()}
+    except (TypeError, OSError):
+        installed = set()  # 未初始化：基线库仍可用，运行时库按缺失处理
+    allowed = set(allowed_pkgs())
+    missing, unknown, satisfied = [], [], []
+    for raw in deps:
+        if not isinstance(raw, str):
+            unknown.append(str(raw))
+            continue
+        name = _norm_pkg(raw)
+        if name not in allowed:
+            unknown.append(raw.strip())
+        elif name in BASELINE_PKGS or name in installed:
+            satisfied.append(name)
+        else:
+            missing.append(raw.strip())
+    return {
+        "ok": not missing and not unknown,
+        "missing": missing,
+        "unknown": unknown,
+        "satisfied": satisfied,
+    }
 MAX_SITE_FILES = 20000
 MAX_SITE_BYTES = 256 * 1024 * 1024
 

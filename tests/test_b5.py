@@ -141,6 +141,18 @@ m2 = mf.parse(d2)
 eq("合法的 card 保留", m2["desktop"].get("card"), "/card")
 eq("空 group 不保留", m2["desktop"].get("group"), None)
 
+# deps：格式过滤，坏条目丢弃、去重、合法保留
+d3 = write_ext("probe3", {
+    **base, "id": "probe3",
+    "deps": ["matplotlib", "numpy==1.26.2", "bad name", "", 123, "matplotlib"],
+})
+m3 = mf.parse(d3)
+eq("deps 合法项保留并去重", m3["deps"], ["matplotlib", "numpy==1.26.2"])
+d4 = write_ext("probe4", {**base, "id": "probe4"})
+eq("无 deps 默认为空", mf.parse(d4)["deps"], [])
+d5 = write_ext("probe5", {**base, "id": "probe5", "deps": "matplotlib"})
+eq("deps 非数组默认为空", mf.parse(d5)["deps"], [])
+
 # ---------------------------------------------------------------- 图标
 
 print("\n[3] 图标：manifest 指定、约定优先、越界与私有目录")

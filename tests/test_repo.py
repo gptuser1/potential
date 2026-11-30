@@ -339,6 +339,19 @@ try:
 except repo.RepoError as e:
     check("坏清单报错", True, str(e))
 
+print("\n[6] 仓库清单 deps 解析")
+ent = repo._entry({
+    "id": "plot", "name": "绘图", "version": "1.0.0",
+    "path": "plot", "files": ["manifest.json", "main.py"],
+    "deps": ["matplotlib", "numpy==1.26.2", "bad name", "matplotlib"],
+})
+eq("解析出合法 deps", ent["deps"], ["matplotlib", "numpy==1.26.2"])
+ent2 = repo._entry({
+    "id": "plot2", "name": "绘图2", "version": "1.0.0",
+    "path": "plot2", "files": ["manifest.json"],
+})
+eq("无 deps 默认为空数组", ent2["deps"], [])
+
 (httpd.shutdown(), httpd.server_close())
 print("\n" + "=" * 58)
 print(f"通过 {len(PASSES)} 项，失败 {len(FAILS)} 项")

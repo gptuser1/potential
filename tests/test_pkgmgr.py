@@ -252,6 +252,36 @@ r3 = pkgmgr.refresh_catalog()
 check("全部源失败返回失败", r3.get("ok") is False, str(r3))
 pkgmgr._fetch_index = _orig_fetch
 
+print("\n[11] 扩展库依赖检测")
+allow = pkgmgr.allowed_pkgs()
+check("白名单含基线 requests", "requests" in allow)
+check("白名单含基线 pillow", "pillow" in allow)
+check("白名单含 numpy", "numpy" in allow)
+check("白名单含 matplotlib", "matplotlib" in allow)
+check("白名单不含任意包", "evilpkg" not in allow)
+# 基线库永远满足
+d0 = pkgmgr.check_deps(["requests", "pillow"])
+check("基线库满足", d0["ok"] and not d0["missing"], str(d0))
+# 未知库（不在白名单）判不满足
+d1 = pkgmgr.check_deps(["evilpkg"])
+check("未知库不满足", not d1["ok"] and "evilpkg" in d1["unknown"], str(d1))
+# 运行时库未装判缺失（当前测试环境 _root 在临时目录，numpy 未装）
+d2 = pkgmgr.check_deps(["numpy==1.26.2"])
+check("未装的运行时库缺失", not d2["ok"] and len(d2["missing"]) == 1, str(d2))
+check("缺失保留原始声明", d2["missing"][0] == "numpy==1.26.2", str(d2))
+# 装齐后满足：造一个 numpy dist-info
+site_dir = Path(pkgmgr._root) / "site"
+(site_dir / "numpy-1.26.2.dist-info").mkdir(parents=True, exist_ok=True)
+d3 = pkgmgr.check_deps(["numpy==1.26.2"])
+check("装齐后满足", d3["ok"] and "numpy" in d3["satisfied"], str(d3))
+# 混合：基线 + 已装 + 缺失
+d4 = pkgmgr.check_deps(["requests", "numpy", "pandas"])
+check("混合部分缺失", not d4["ok"] and len(d4["missing"]) == 1
+      and "requests" in d4["satisfied"] and "numpy" in d4["satisfied"], str(d4))
+# 非数组输入不崩
+d5 = pkgmgr.check_deps("numpy")
+check("非数组输入返回满足（视为无依赖）", d5["ok"], str(d5))
+
 print("\n======== 结果 ========")
 print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")
 if FAILS:

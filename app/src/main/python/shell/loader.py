@@ -54,6 +54,7 @@ class Extension:
         self.state = STATE_IDLE
         self.error = None
         self.error_detail = None
+        self.deps_state = None   # 最近一次依赖检查结果，供 payload 展示
 
         self.registry = Registry(ext_id)
         self.ctx = None
@@ -91,6 +92,8 @@ class Extension:
             "color": m.get("color", "#4C8DFF"),
             "description": m.get("description", ""),
             "permissions": m.get("permissions", []),
+            "deps": m.get("deps", []),
+            "depsState": getattr(self, "deps_state", None),
             "desktop": m.get("desktop", {}),
             "shortcuts": m.get("shortcuts", []),
             "hasIcon": bool(self.icon_path),
@@ -261,6 +264,20 @@ class Kernel:
                 return ext
             if ext.manifest is None:
                 return ext
+
+            # 运行时库依赖门控：声明的库未装齐则不 import、不跑 setup。
+            # 这是最后一道防线，防止绕过设置页直接调 /load 或页面访问触发惰性加载。
+            from . import pkgmgr
+            dep = pkgmgr.check_deps(ext.manifest.get("deps", []))
+            if not dep["ok"]:
+                ext.state = STATE_ERROR
+                ext.error = "缺少运行时库：" + "、".join(
+                    dep["missing"] + dep["unknown"]
+                )
+                ext.error_detail = "请在 设置 → 运行时包 安装后重试"
+                ext.deps_state = dep
+                return ext
+            ext.deps_state = dep
 
             self._ensure_path()
             self.load_count += 1

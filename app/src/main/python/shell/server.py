@@ -439,8 +439,17 @@ def _api(method, parts, qs, body, headers) -> Response:
             return json_response({"ok": True, "ext": ext.to_dict()})
 
         if action == "enable" and method == "POST":
-            from . import settings
+            from . import pkgmgr, settings
 
+            deps = (ext.manifest or {}).get("deps", []) if ext.manifest else []
+            dep = pkgmgr.check_deps(deps)
+            if not dep["ok"]:
+                missing = dep["missing"] + dep["unknown"]
+                return error(
+                    409,
+                    "缺少运行时库：" + "、".join(missing)
+                    + "（请到 设置 → 运行时包 安装后再启用）",
+                )
             settings.set_ext_enabled(ext_id, True)
             k.load(ext_id)
             return json_response(_ext_payload(k))
@@ -587,9 +596,20 @@ def _ext_payload(k) -> dict:
     }
     disabled = set(conf["disabled"])
     for e in exts:
+        # 依赖状态：所有扩展都算一遍，未加载的也能在管理页看到"缺库"提示。
+        # 已加载（running）的用 loader 里那次结果，其余现算，保证装完库刷新即更新。
+        deps = e.get("deps", [])
+        dep = e.get("depsState")
+        if not dep or not dep.get("ok"):
+            dep = pkgmgr.check_deps(deps)
+        e["depsState"] = dep
+        deps_ok = dep["ok"]
         # enabled 是「现在允许它跑」：全局关了就是全 false，但列表仍然返回，
-        # 管理页要能看到并操作它们。
-        e["enabled"] = bool(conf["extensionsEnabled"]) and e["id"] not in disabled
+        # 管理页要能看到并操作它们。依赖不满足时强制视为禁用（不可启用）。
+        e["depsOk"] = deps_ok
+        e["enabled"] = (
+            bool(conf["extensionsEnabled"]) and e["id"] not in disabled and deps_ok
+        )
     order, hidden = desktop.layout([e["id"] for e in exts])
     from . import theme
     themes = theme.collect(k)
