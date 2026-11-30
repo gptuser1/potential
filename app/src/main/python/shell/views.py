@@ -1169,11 +1169,17 @@ const MSUB_TITLE = {
 
 function openManage(){
   MSUB = null;
+  MEDIT = null;
+  renderManage();            // 先同步切回设置根，避免残留二级页闪一下
   $('#manage').classList.add('on');
   $('#manageBody').scrollTop = 0;
   manageLoad();
 }
-function closeManage(){ $('#manage').classList.remove('on'); }
+function closeManage(){
+  $('#manage').classList.remove('on');
+  MSUB = null;               // 关闭即复位，下次打开从设置根开始
+  MEDIT = null;
+}
 
 function mgGo(sub){
   MSUB = sub;
