@@ -216,6 +216,10 @@ def _api(method, parts, qs, body, headers) -> Response:
                 return json_response(storage.clear_backups(k))
             if what == "orphans":
                 return json_response(storage.clear_orphans(k))
+            if what == "pkgCache":
+                return json_response(storage.clear_pkg_cache(k))
+            if what == "appCache":
+                return json_response(storage.clear_app_cache(k))
             if what == "caches":
                 freed = 0
                 for ext_id in list(k.exts):

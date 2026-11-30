@@ -25,6 +25,7 @@ import shutil
 import stat
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 from urllib.parse import urlparse
@@ -32,6 +33,12 @@ from urllib.parse import urlparse
 _lock = threading.RLock()          # 保护 _state / 配置的短时读写
 _install_lock = threading.RLock()  # 安装串行化：真正耗时的 pip/替换阶段持它，不持 _lock
 _root = None          # filesDir/pkg
+_usage_cache = (0.0, None)
+
+
+def _invalidate_usage():
+    global _usage_cache
+    _usage_cache = (0.0, None)
 _log = None
 _runner = None        # 可注入的 pip 执行器；None = 真机进程内调用
 _state = None         # 当前安装状态机
@@ -265,6 +272,7 @@ def init(data_dir, log=None):
         base = Path(data_dir)
         _root = base / "pkg"
         _log = log
+        _invalidate_usage()
         for sub in ("site", "site.prev", "wheels", "staging", "logs"):
             try:
                 (_root / sub).mkdir(parents=True, exist_ok=True)
@@ -500,6 +508,26 @@ def _stat_site(path):
     return count, total
 
 
+def _tree_size(path):
+    """目录或文件的字节数，不跟随符号链接。"""
+    p = Path(path)
+    try:
+        if p.is_file():
+            return p.stat().st_size
+        if not p.is_dir():
+            return 0
+    except OSError:
+        return 0
+    total = 0
+    for root, _dirs, files in os.walk(p, followlinks=False):
+        for name in files:
+            try:
+                total += os.stat(os.path.join(root, name), follow_symlinks=False).st_size
+            except OSError:
+                pass
+    return total
+
+
 # 原生库识别：与 Chaquopy importer 一致，覆盖 libopenblas.so 和
 # libgfortran.so.3 这类带 ABI 版本后缀的库。不能用 Path.suffix == ".so"
 # 或 glob("*.so")——那样会漏掉 ".so.3"。
@@ -597,6 +625,7 @@ def install(specs):
         with _lock:
             if _state["state"] == STATE_RUNNING:
                 return {"ok": False, "error": "已有安装在运行"}
+            _invalidate_usage()
             _set_state(state=STATE_RUNNING, stage="校验", error="", log="")
         api = device_api()
         staging = _root / "staging"
@@ -776,11 +805,111 @@ def status():
         }
 
 
-def clear_cache():
+def usage():
+    """运行时包占盘明细，供设置 → 存储页展示。
+
+    site / site.prev 是已安装内容，不能从存储页直接清；wheels / staging /
+    logs 是可再生的下载或临时文件。packages 按 RECORD 统计每个包的字节数，
+    让用户能看到「不可清理」的具体构成。
+    """
+    global _usage_cache
     with _lock:
+        root = _root
+        if root is None:
+            return {
+                "root": "", "site": 0, "sitePrev": 0, "wheels": 0,
+                "staging": 0, "logs": 0, "meta": 0, "total": 0,
+                "packages": [],
+            }
+        now = time.time()
+        if _usage_cache[1] is not None and now - _usage_cache[0] < 15:
+            return _usage_cache[1]
+        site = root / "site"
+        site_prev = root / "site.prev"
+        wheels = root / "wheels"
+        staging = root / "staging"
+        logs = root / "logs"
+        site_bytes = _tree_size(site)
+        prev_bytes = _tree_size(site_prev)
+        wheel_bytes = _tree_size(wheels)
+        staging_bytes = _tree_size(staging)
+        log_bytes = _tree_size(logs)
+        total = _tree_size(root)
+        known = site_bytes + prev_bytes + wheel_bytes + staging_bytes + log_bytes
+        meta = max(0, total - known)
+
+        packages = []
+        try:
+            site_root = site.resolve()
+            for di in sorted(site.glob("*.dist-info")):
+                m = re.fullmatch(r"(.+)-([^-]+)\.dist-info", di.name)
+                if not m:
+                    continue
+                name = m.group(1).replace("_", "-")
+                version = m.group(2)
+                nbytes = 0
+                record = di / "RECORD"
+                try:
+                    lines = record.read_text(encoding="utf-8", errors="replace").splitlines()
+                except OSError:
+                    lines = []
+                for line in lines:
+                    rel = line.split(",", 1)[0].strip()
+                    if not rel:
+                        continue
+                    p = (site / rel).resolve()
+                    try:
+                        p.relative_to(site_root)
+                    except ValueError:
+                        continue
+                    try:
+                        if p.is_file():
+                            nbytes += p.stat().st_size
+                    except OSError:
+                        pass
+                if not nbytes:
+                    # 老 wheel 可能没有完整 RECORD，退化为包目录 + dist-info。
+                    nbytes = _tree_size(site / name) + _tree_size(di)
+                packages.append({
+                    "name": name,
+                    "version": version,
+                    "bytes": nbytes,
+                    "dist": di.name,
+                })
+        except OSError:
+            pass
+        packages.sort(key=lambda p: (-p["bytes"], p["name"].lower()))
+
+        data = {
+            "root": str(root),
+            "site": site_bytes,
+            "sitePrev": prev_bytes,
+            "wheels": wheel_bytes,
+            "staging": staging_bytes,
+            "logs": log_bytes,
+            "meta": meta,
+            "total": total,
+            "packages": packages,
+        }
+        _usage_cache = (now, data)
+        return data
+
+
+def clear_cache():
+    global _usage_cache
+    with _lock:
+        freed = _tree_size(_root / "wheels")
         _rmtree(_root / "wheels")
         (_root / "wheels").mkdir(parents=True, exist_ok=True)
-        return {"ok": True}
+        # staging / logs 也是可再生的；安装函数持锁，等到这里时不会撞上半套安装。
+        freed += _tree_size(_root / "staging")
+        _rmtree(_root / "staging")
+        (_root / "staging").mkdir(parents=True, exist_ok=True)
+        freed += _tree_size(_root / "logs")
+        _rmtree(_root / "logs")
+        (_root / "logs").mkdir(parents=True, exist_ok=True)
+        _invalidate_usage()
+        return {"ok": True, "freed": freed}
 
 
 def clear_log():

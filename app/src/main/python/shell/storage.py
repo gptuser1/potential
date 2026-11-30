@@ -10,6 +10,11 @@
   缓存    extdata/<id>/cache/         可再生的中间产物，随时可删
   日志    logs/<id>.log               环形，超 256 KB 自动砍半
 
+运行时包分两层：filesDir/pkg/site/ 是已安装内容（不可直接清），
+filesDir/pkg/wheels|staging|logs 是可再生的下载/临时缓存。Chaquopy 的
+filesDir/chaquopy/ 与 App 的 cacheDir 也单独统计，避免应用信息显示的
+几百 MB 在页面上只剩 1 MB。
+
 一次导入的临时解压走 data_dir/tmp/，进程启动时清空——它不该跨进程存活。
 备份在 plugins/.backup/<id>/<stamp>/，只留最近 10 份，属于代码的历史版本。
 
@@ -104,7 +109,11 @@ def overview(kernel) -> dict:
     try:
         for d in sorted(Path(kernel.extdata).iterdir()):
             if d.is_dir() and d.name not in known and not d.name.startswith("."):
-                orphans.append({"id": d.name, "bytes": _size(d)})
+                orphans.append({
+                    "id": d.name,
+                    "bytes": _size(d),
+                    "cache": _size(d / "cache"),
+                })
     except OSError:
         pass
 
@@ -119,28 +128,122 @@ def overview(kernel) -> dict:
         pass
 
     backup_count, backup_bytes = 0, 0
+    backup_path = Path(kernel.backup_dir)
     try:
-        for f in Path(kernel.backup_dir).rglob("*"):
+        for f in backup_path.rglob("*"):
             if f.is_file():
                 backup_count += 1
                 backup_bytes += _size(f)
     except OSError:
         pass
 
-    tmp_bytes = _size(getattr(kernel, "tmp_dir", Path(kernel.data_dir) / "tmp"))
+    data_dir = Path(kernel.data_dir)
+    app_root = data_dir.parent
+    plugins_dir = Path(kernel.plugins_dir)
+    external_root = plugins_dir.parent
+
+    def _inside(child, parent) -> bool:
+        try:
+            Path(child).resolve().relative_to(Path(parent).resolve())
+            return True
+        except (OSError, ValueError):
+            return False
+
+    plugins_total = _size(plugins_dir)
+    # 沙箱里 plugins 与 files 常常同在一个临时根下；不能把 plugins 再算进
+    # app_root 的「其它数据」，否则会重复统计。
+    if _inside(external_root, app_root):
+        external_total = plugins_total
+        app_root_total = max(0, _size(app_root) - plugins_total)
+    else:
+        external_total = _size(external_root)
+        app_root_total = _size(app_root)
+    external_other = max(0, external_total - plugins_total)
+    code_total = max(0, plugins_total - backup_bytes)
+
+    tmp_bytes = _size(getattr(kernel, "tmp_dir", data_dir / "tmp"))
     kernel_log = _size(Path(kernel.logs_dir) / "_kernel.log")
     # Store 是跨扩展共用的，不属于任何单个扩展；但也确实占了盘
     store_bytes = sum(
-        _size(Path(kernel.data_dir) / ("store.db" + s)) for s in ("", "-wal", "-shm")
+        _size(data_dir / ("store.db" + s)) for s in ("", "-wal", "-shm")
     )
     # WebView 的缓存不在 filesDir 里，而在它的父目录：/data/data/<pkg>/app_webview。
     # 清理由 Kotlin 侧的 WebStorage / CookieManager / 目录删除完成，这里只统计。
-    webview_dir = Path(kernel.data_dir).parent / "app_webview"
+    webview_dir = app_root / "app_webview"
     webview_bytes = _size(webview_dir)
+    cache_dir = app_root / "cache"
+    cache_bytes = _size(cache_dir)
 
-    code_total = sum(e["code"] for e in exts)
-    data_total = sum(e["data"] for e in exts) + sum(o["bytes"] for o in orphans)
-    log_total = sum(e["log"] for e in exts) + kernel_log + sum(o["bytes"] for o in orphan_logs)
+    extdata_total = _size(kernel.extdata)
+    ext_cache = 0
+    try:
+        for d in Path(kernel.extdata).iterdir():
+            if d.is_dir():
+                ext_cache += _size(d / "cache")
+    except OSError:
+        pass
+    ext_cache = min(extdata_total, ext_cache)
+    ext_data = max(0, extdata_total - ext_cache)
+
+    logs_total = _size(kernel.logs_dir)
+    data_dir_total = _size(data_dir)
+    # Chaquopy 会把 stdlib / 字节码/ AssetFinder 落到 filesDir/chaquopy，
+    # 这部分不在 APK 里，但 Android 应用信息会算进「数据」。
+    chaquopy_bytes = _size(data_dir / "chaquopy")
+
+    try:
+        from . import pkgmgr
+        runtime = pkgmgr.usage()
+    except Exception:
+        runtime = {}
+    pkg_total = int(runtime.get("total") or _size(data_dir / "pkg"))
+    pkg_site = int(runtime.get("site", 0)) + int(runtime.get("sitePrev", 0))
+    pkg_cache = (
+        int(runtime.get("wheels", 0))
+        + int(runtime.get("staging", 0))
+        + int(runtime.get("logs", 0))
+    )
+    pkg_meta = max(0, pkg_total - pkg_site - pkg_cache)
+
+    files_other = max(
+        0, data_dir_total - (
+            extdata_total + logs_total + tmp_bytes + pkg_total + store_bytes + chaquopy_bytes
+        )
+    )
+    system_bytes = max(
+        0, app_root_total - data_dir_total - cache_bytes - webview_bytes
+    )
+
+    parts = {
+        "code": code_total,
+        "data": ext_data,
+        "extCache": ext_cache,
+        "logs": logs_total,
+        "backup": backup_bytes,
+        "tmp": tmp_bytes,
+        "store": store_bytes,
+        "webview": webview_bytes,
+        "pkgSite": pkg_site,
+        "pkgCache": pkg_cache,
+        "pkgMeta": pkg_meta,
+        "filesOther": files_other,
+        "chaquopy": chaquopy_bytes,
+        "appCache": cache_bytes,
+        "system": system_bytes,
+        "externalOther": external_other,
+    }
+    total = sum(parts.values())
+
+    clean_total = (
+        ext_cache
+        + pkg_cache
+        + logs_total
+        + tmp_bytes
+        + backup_bytes
+        + webview_bytes
+        + cache_bytes
+        + sum(max(0, o.get("bytes", 0) - o.get("cache", 0)) for o in orphans)
+    )
 
     disk = {}
     try:
@@ -151,24 +254,10 @@ def overview(kernel) -> dict:
 
     return {
         "ok": True,
-        "total": (
-            code_total
-            + data_total
-            + log_total
-            + backup_bytes
-            + tmp_bytes
-            + store_bytes
-            + webview_bytes
-        ),
-        "parts": {
-            "code": code_total,
-            "data": data_total,
-            "logs": log_total,
-            "backup": backup_bytes,
-            "tmp": tmp_bytes,
-            "store": store_bytes,
-            "webview": webview_bytes,
-        },
+        "total": total,
+        "clean": {"bytes": clean_total},
+        "keep": {"bytes": max(0, total - clean_total)},
+        "parts": parts,
         "exts": exts,
         "orphans": orphans,
         "orphanLogs": orphan_logs,
@@ -179,6 +268,14 @@ def overview(kernel) -> dict:
             "path": str(webview_dir),
             "over200MB": webview_bytes > 200 * 1024 * 1024,
         },
+        "cache": {"bytes": cache_bytes, "path": str(cache_dir)},
+        "runtime": runtime,
+        "pkg": {
+            "total": pkg_total,
+            "site": pkg_site,
+            "cache": pkg_cache,
+            "meta": pkg_meta,
+        },
         "kernelLog": {"bytes": kernel_log},
         "disk": disk,
         "paths": {
@@ -188,6 +285,10 @@ def overview(kernel) -> dict:
             "logs": str(kernel.logs_dir),
             "tmp": str(kernel.tmp_dir),
             "backups": str(kernel.backup_dir),
+            "pkg": str(data_dir / "pkg"),
+            "cache": str(cache_dir),
+            "external": str(external_root),
+            "python": str(data_dir / "chaquopy"),
         },
     }
 
@@ -349,3 +450,22 @@ def clear_tmp(kernel) -> dict:
     except OSError:
         pass
     return {"ok": True, "freed": freed, "what": "临时文件"}
+
+
+def clear_pkg_cache(kernel) -> dict:
+    """清运行时包的下载/临时缓存，不动已安装的 site。"""
+    from . import pkgmgr
+
+    r = pkgmgr.clear_cache()
+    return {"ok": True, "freed": int(r.get("freed", 0)), "what": "运行时下载缓存"}
+
+
+def clear_app_cache(kernel) -> dict:
+    """清 App 的 cacheDir；site、扩展数据和 WebView 缓存都不在这里。"""
+    p = Path(kernel.data_dir).parent / "cache"
+    freed = _rm(p)
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return {"ok": True, "freed": freed, "what": "应用缓存"}

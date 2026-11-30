@@ -2868,12 +2868,27 @@ function crow(title, bytes, note, code){
   </div>`;
 }
 
+function nrow(title, bytes, note){
+  return `<div class="srow">
+    <div class="shd"><b>${title}</b><span>${fmt(bytes)}</span></div>
+    <div class="smeta">${note}</div>
+  </div>`;
+}
+
 function renderStore(d, sel){
   const exts = d.exts || [];
   const parts = d.parts || {};
   const max = Math.max(1, ...exts.map(e => e.total));
   const cacheAll = exts.reduce((a, e) => a + e.cache, 0);
   const orphanBytes = (d.orphans || []).reduce((a, o) => a + o.bytes, 0);
+  const rt = d.runtime || {};
+  const pkgs = rt.packages || [];
+  const pkgLines = pkgs.map(p =>
+    `${esc(p.name)} ${esc(p.version)} · ${fmt(p.bytes)}`).join('<br>');
+  const pkgDetail = pkgs.length
+    ? `<details style="margin-top:6px"><summary style="cursor:pointer">${pkgs.length} 个包 · 按占用排序</summary>
+       <div style="margin-top:6px">${pkgLines}</div></details>`
+    : '';
 
   const rows = exts.length ? exts.map(e => {
     const line = [`代码 ${fmt(e.code)}`];
@@ -2903,6 +2918,11 @@ function renderStore(d, sel){
   }).join('') : '<div class="snote">还没有扩展。</div>';
 
   const clean = [];
+  if(parts.pkgCache) clean.push(crow('运行时下载缓存', parts.pkgCache,
+    'pip 下载的 wheel、staging 与安装日志；可重新下载，不影响已安装的包',
+    "wipe('pkgCache', this)"));
+  if(parts.appCache) clean.push(crow('应用缓存', parts.appCache,
+    'App cacheDir 中的系统 / 运行时可再生缓存', "wipe('appCache', this)"));
   if(cacheAll) clean.push(crow('扩展缓存', cacheAll, '各扩展 cache/ 中的可再生文件', "wipe('caches', this)"));
   if(d.webview && d.webview.bytes) clean.push(crow('WebView 缓存', d.webview.bytes,
     (d.webview.over200MB ? '超过 200 MB，建议清理 · ' : '') +
@@ -2915,32 +2935,63 @@ function renderStore(d, sel){
     `${d.orphans.map(o => o.id).join('、')} 没有对应的扩展代码`, "wipe('orphans', this)"));
   if(parts.logs) clean.push(crow('日志', parts.logs, '每个文件上限 256 KB，超出自动砍半', "wipe('logs', this)"));
 
+  const keep = [];
+  if(parts.pkgSite){
+    keep.push(nrow('运行时包', parts.pkgSite,
+      `filesDir/pkg/site（含 site.prev）；删除包才会释放${pkgDetail}`));
+  }
+  if(parts.chaquopy){
+    keep.push(nrow('Python 运行时', parts.chaquopy,
+      'filesDir/chaquopy 下的 stdlib / 字节码 / AssetFinder，不在 APK 统计内'));
+  }
+  const dataKeep = (parts.data || 0) + (parts.store || 0) + (parts.filesOther || 0);
+  if(dataKeep){
+    keep.push(nrow('扩展数据', dataKeep,
+      '各扩展 kv / db / files，以及 filesDir 根下的配置与杂项'));
+  }
+  const systemKeep = (parts.system || 0) + (parts.externalOther || 0);
+  if(systemKeep){
+    keep.push(nrow('系统 / 其它', systemKeep,
+      'databases、shared_prefs、no_backup、code_cache 与外部 files 等'));
+  }
+
   const p = d.paths || {};
   const paths = [
     ['代码', p.plugins], ['数据', p.extdata], ['日志', p.logs], ['临时', p.tmp], ['备份', p.backups],
+    ['运行时包', p.pkg], ['App 缓存', p.cache], ['Python', p.python], ['外部', p.external],
   ].filter(x => x[1]).map(([k, v]) => `${k}  ${esc(v)}`).join('<br>');
 
   const disk = d.disk && d.disk.free ? `可用 ${fmt(d.disk.free)} / 共 ${fmt(d.disk.total)}` : '';
+  const cleanBytes = (d.clean || {}).bytes || 0;
+  const keepBytes = (d.keep || {}).bytes || 0;
 
   $(sel || '#manageBody').innerHTML = `
-    <div class="stot"><b>${fmt(d.total)}</b><span>${disk}</span></div>
+    <div class="stot"><b>${fmt(d.total)}</b><span>可清理 ${fmt(cleanBytes)} · 不可清理 ${fmt(keepBytes)}<br>${disk}</span></div>
     <div class="sparts">
       <span>代码 ${fmt(parts.code)}</span>
       <span>数据 ${fmt(parts.data)}</span>
+      <span>运行时包 ${fmt(parts.pkgSite)}</span>
+      <span>运行时缓存 ${fmt(parts.pkgCache)}</span>
+      <span>Python ${fmt(parts.chaquopy)}</span>
+      <span>应用缓存 ${fmt(parts.appCache)}</span>
       <span>日志 ${fmt(parts.logs)}</span>
       <span>备份 ${fmt(parts.backup)}</span>
       <span>临时 ${fmt(parts.tmp)}</span>
       <span>共享 ${fmt(parts.store)}</span>
       <span>WebView ${fmt(parts.webview)}</span>
+      <span>其它 ${fmt((parts.filesOther || 0) + (parts.pkgMeta || 0) + (parts.system || 0) + (parts.externalOther || 0))}</span>
     </div>
     <div class="sh"><span>扩展</span><em>危险操作需二次确认</em></div>
     ${rows}
     <div class="sh"><span>可清理</span><em>${clean.length ? '' : '暂无'}</em></div>
     ${clean.join('')}
+    <div class="sh"><span>不可清理</span><em>删除包 / 扩展或清数据才会释放</em></div>
+    ${keep.length ? keep.join('') : '<div class="snote">暂无。</div>'}
     <div class="sh"><span>位置</span></div>
     <div class="snote"><code>${paths}</code></div>
     <div class="snote">清数据会删除 kv.json、data.sqlite3、files/ 与 cache/，保留代码；
-      清缓存只删 cache/；删除扩展默认保留数据，可在「残留数据」中彻底清除。</div>
+      清缓存只删 cache/；删除扩展默认保留数据，可在「残留数据」中彻底清除。
+      运行时包的 site/ 不在清理范围，卸载对应包后才会释放。</div>
   `;
 }
 
