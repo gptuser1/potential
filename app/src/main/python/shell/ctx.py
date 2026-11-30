@@ -2,6 +2,10 @@
 
 B3 把能力面铺开：kv / fs / db / http / notify / task / port / route。
 B4 加了通信三层：store（有状态共享）/ bus（事件）/ service（调用）。
+B5 把命名卷收进 ctx.vfs：一棵以 / 为根的目录树，根下的目录项就是各卷。
+扩展统一用 ctx.vfs 访问文件；ctx.mount 只作为卷注册表留给管理面。
+
+ctx.fs 不在这棵树里：它是每个扩展自己的私有数据目录，互不可见。
 
 权限用「不声明就换成一个会抛异常的对象」的方式实现，而不是在每个方法里
 判断。这样：
@@ -26,6 +30,7 @@ from . import platform as plat
 from . import ports, sched
 from . import service as service_mod
 from . import store as store_mod
+from . import vfs as vfs_mod
 from .db import DB
 from .fs import FS
 from .httpclient import HttpClient
@@ -183,6 +188,7 @@ class Ctx:
         self.task = self._gate(perms, "task", lambda: TaskAPI(ext))
         self.port = self._gate(perms, "port", lambda: PortAPI(ext))
         self.mount = self._gate(perms, "storage", lambda: MountAPI())
+        self.vfs = self._gate(perms, "storage", lambda: vfs_mod.get())
 
         # 通信三层。store 有状态，bus 无状态，service 同步调用。
         self.store = self._gate(
