@@ -1872,9 +1872,14 @@ function renderMgPkgs(st, cat, diag, polling){
     ${st.error ? '<div class="snote" style="color:var(--err)">' + esc(st.error) + '</div>' : ''}
     ${pkgLogPanel(st)}
     <div class="sacts">
-      <button class="ghost" onclick="pkgClearLog(this)" ${busy ? 'disabled' : ''}>清空日志</button>
-      <button class="ghost" onclick="pkgClearCache(this)">清理下载缓存</button>
-      <button class="ghost" onclick="pkgReset(this)" ${busy ? 'disabled' : ''}>清空运行时包</button>
+      <button class="ghost"
+        onclick="confirmAct(this,'确认清空',() => pkgClearLog(this))"
+        ${busy ? 'disabled' : ''}>清空日志</button>
+      <button class="ghost"
+        onclick="confirmAct(this,'确认清理',() => pkgClearCache(this))">清理下载缓存</button>
+      <button class="ghost"
+        onclick="confirmAct(this,'确认清空',() => pkgReset(this))"
+        ${busy ? 'disabled' : ''}>清空运行时包</button>
     </div>
     <div class="snote" style="margin-top:14px">带 C 扩展的包需预加载 .so，兼容性以真机自检为准；
       不同扩展共享同一套版本。Chaquopy / Py Extra 是 Android wheel 专有源，固定保留。</div>`;
@@ -1983,7 +1988,6 @@ async function pkgRemove(name, btn){
 }
 
 async function pkgReset(btn){
-  if(!confirm('清空所有运行时安装的包？内置基线库不受影响。')) return;
   btn && (btn.disabled = true);
   try{
     const d = await api('/api/pkgs/reset', {method:'POST', body:'{}'});
@@ -2887,7 +2891,8 @@ function crow(title, bytes, note, code){
   return `<div class="srow">
     <div class="shd"><b>${title}</b><span>${fmt(bytes)}</span></div>
     <div class="smeta">${esc(note)}</div>
-    <div class="sacts"><button class="ghost" onclick="${code}">清理</button></div>
+    <div class="sacts"><button class="ghost"
+      onclick="confirmAct(this,'确认清理',() => ${code})">清理</button></div>
   </div>`;
 }
 
@@ -2930,7 +2935,8 @@ function renderStore(d, sel){
       ${inner.length ? `<div class="smeta">其中 ${inner.join(' · ')}</div>` : ''}
       <div class="sbar"><i style="width:${Math.max(2, Math.round(e.total / max * 100))}%"></i></div>
       <div class="sacts">
-        <button onclick="act('${e.id}','cache',this)" ${e.cache ? '' : 'disabled'}>清缓存</button>
+        <button onclick="confirmAct(this,'确认清理',() => act('${e.id}','cache',this))"
+          ${e.cache ? '' : 'disabled'}>清缓存</button>
         <button class="danger"
           onclick="confirmAct(this,'确认清空',() => act('${e.id}','data',this))"
           ${e.data ? '' : 'disabled'}>清数据</button>
