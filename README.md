@@ -63,7 +63,7 @@ export BUILD_PYTHON=/path/to/python3.10
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
-本仓库在沙箱里的实际构建环境与逐项版本，见 [HANDOFF.md](HANDOFF.md#2-环境依赖)。
+本仓库在沙箱里的实际构建环境与逐项版本，见下方「构建 APK」依赖表。
 
 ### 回归测试
 
@@ -124,12 +124,13 @@ app/
     shell/                             Python 内核
   src/main/assets/                     静态资源（当前不含内置扩展）
 docs/
+  README.md                            文档索引（从这里进）
   PHILOSOPHY.md                        设计哲学：缘起、主线、架构、业界参照
   SPEC.md                              需求规格（v0.14，唯一事实来源）
   EXTENSIONS.md                        扩展开发指南：清单、ctx 接口、网页、示例
-  THEMES.md                            桌面主题包规范：外挂样式、覆盖契约、示例
-  TASKS.md                             任务拆分与落地记录
   PROGRESS.md                          进度台账、已知问题、下一步
+  features/runtime-pip/                运行时 pip 特性文档
+  features/themes/                     桌面主题包规范
 tests/                                 沙箱端到端测试（572 项）与扩展夹具
 tools/dev_server.py                    电脑上直接跑内核
 .github/workflows/release.yml          CI：测试 → 构建 → 发 Release
@@ -138,15 +139,16 @@ ci/debug.keystore                      固定的 debug 签名（公开，保证�
 
 ## 文档
 
+完整索引见 [docs/README.md](docs/README.md)。常用的几份：
+
 | 文档 | 什么时候看 |
 |---|---|
 | [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) | **先读这份**：为什么做、设计主线、架构与业界参照 |
-| [HANDOFF.md](HANDOFF.md) | **接手第一份**：环境、构建、代码地图、协作约定 |
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | **写扩展先看**：清单格式、ctx 全部接口、网页桥、完整示例 |
-| [docs/THEMES.md](docs/THEMES.md) | **做主题包先看**：外挂样式规范、CSS 覆盖契约、切换机制 |
+| [docs/features/themes/README.md](docs/features/themes/README.md) | **做主题包先看**：外挂样式规范、CSS 覆盖契约、切换机制 |
+| [docs/features/runtime-pip/README.md](docs/features/runtime-pip/README.md) | 运行时 pip：设计、限制、已知问题 |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | 做到哪了、验过什么、还欠什么 |
 | [docs/SPEC.md](docs/SPEC.md) | 要做什么、边界在哪（FR / NFR / TC） |
-| [docs/TASKS.md](docs/TASKS.md) | 怎么拆的、每批的验收动作与落地记录 |
 
 ## 协作约定
 
@@ -155,6 +157,6 @@ ci/debug.keystore                      固定的 debug 签名（公开，保证�
   一行说清做了什么，正文可选。
 - **不提交** APK、`local.properties`、`.gradle/`、`__pycache__`、发布签名；`ci/debug.keystore`
   是公开的 debug key，只用于让 CI 产物能覆盖安装，属于例外。
-- **改行为先改 SPEC**：新增或修改 FR 时同步更新 `docs/SPEC.md` 与修订记录；实现细节写进
-  `docs/TASKS.md` 对应批次的「落地情况」。
+- **改行为先改 SPEC**：新增或修改 FR 时同步更新 `docs/SPEC.md` 与修订记录；进度与落地
+  情况更新到 `docs/PROGRESS.md`。
 - **版本号**：每次交付 APK 时 `versionCode + 1`，`versionName` 与 `KERNEL_VERSION` 保持一致。

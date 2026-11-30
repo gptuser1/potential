@@ -4,6 +4,7 @@
 > 补充来源：Chaquopy wheel 仓库、Py Extra Wheels
 > 对照项目：Potential 0.7.3（Chaquopy 17.2.0 / CPython 3.10 / arm64-v8a）
 > 日期：2026-11-30
+> 状态：运行时 pip 已接入（0.8.0，实验性），真机待验；§13 记录 numpy 导入问题的根因与修复
 
 ---
 
@@ -613,3 +614,43 @@ stdlib → Chaquopy requirements → app → plugins → 运行时 site
 - 扩展路径：`app/src/main/python/shell/loader.py`
 - 启动入口：`app/src/main/python/bootstrap.py`
 - 存储统计：`app/src/main/python/shell/storage.py`
+
+---
+
+## 13. 已知问题：numpy 等原生包 import 失败（已修复，待真机验证）
+
+**现象**：运行时 pip 安装 `numpy==1.26.2` 成功（numpy → openblas → libgfortran 依赖链完整落盘），
+REPL 里 `import numpy` 报
+`dlopen failed: library "libopenblas.so" not found: needed by .../_multiarray_umath.so`。
+纯 Python 包与自带 RUNPATH 的原生包（lxml 等）均正常。
+
+**根因**：两处预加载代码（`bootstrap.py::_mount_runtime_site`、`shell/pkgmgr.py::_preload_native`）
+都用 `glob("chaquopy/lib/*.so")` 匹配，**匹配不到带版本号后缀的 `libgfortran.so.3`**。
+该库从未被 dlopen → 不在 linker namespace 里 → `libopenblas.so` 的 `DT_NEEDED` 失败 →
+import numpy 失败。旁证：Chaquopy 自己识别 `.so` 用的是正则 `\.so(\.|$)`
+（`importer.py:876`），正是为了覆盖带版本号的库名。依赖 wheel 本身不缺——已发布 wheel 的
+METADATA 声明了依赖，pip 能自动装齐整条链。
+
+**修复**：预加载匹配放宽为 `*.so*`（或等价 `re.search(r"\.so(\.|$)", name)`），
+保留多轮按序加载逻辑。补丁已实施，待真机验证。
+
+**真机验证方法**（REPL 直接跑，端口换成 App 状态栏显示的）：
+
+```python
+import os, glob
+d = "/data/user/0/com.potential.shell/files/pkg/site/chaquopy/lib"
+print(os.listdir(d))            # 应出现 libgfortran.so.3
+
+import ctypes
+pending = sorted(glob.glob(d + "/*.so*"))
+while pending:
+    prog = False
+    for l in pending[:]:
+        try:
+            ctypes.CDLL(l, mode=ctypes.RTLD_GLOBAL); pending.remove(l); prog = True
+        except OSError as e:
+            print("FAIL", l.rsplit("/", 1)[-1], str(e)[:160])
+    if not prog: break
+
+import numpy as np; print(np.array([1, 2, 3]).sum())   # 应输出 6.0
+```

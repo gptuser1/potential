@@ -118,7 +118,7 @@ python3.10 tools/dev_server.py --port 31001 --plugins ./plugins --data ./data
 | `name` | 是 | string | 桌面显示名，不能为空 |
 | `version` | 是 | string | `1.2.3` 形式，可带 `-beta.1` / `+build` 后缀 |
 | `entry` | 是 | string | Python 入口模块，`main` 表示 `main.py` 或 `main/__init__.py` |
-| `type` | 否 | string | `app`（默认，普通扩展）或 `theme`（主题包，不占桌面图标；详见 [THEMES.md](THEMES.md)） |
+| `type` | 否 | string | `app`（默认，普通扩展）或 `theme`（主题包，不占桌面图标；详见 [features/themes/README.md](features/themes/README.md)） |
 | `theme` | 否 | string | 主题包 CSS 路径，相对扩展根；配合 `type: theme` 使用 |
 | `permissions` | 是 | array | 权限字符串数组，可为空 `[]` |
 | `deps` | 否 | array | 运行时库依赖，如 `["matplotlib", "numpy==1.26.2"]`；详见 [2.6](#26-运行时库依赖) |

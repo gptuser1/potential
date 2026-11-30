@@ -2,8 +2,18 @@
 
 > 快照：2026-11-29 · 版本 **0.7.3**（versionCode 12）· 内核 `KERNEL_VERSION = 0.7.3`
 >
-> 这份文档记录「做到哪、验过什么、还欠什么」。需求以 `SPEC.md` 为准，任务拆分以
-> `TASKS.md` 为准；两者与本文冲突时，先改前两者，再回来更新这里。
+> 这份文档记录「做到哪、验过什么、还欠什么」。需求以 `SPEC.md` 为准；两者与本文冲突时，
+> 先改 SPEC，再回来更新这里。
+
+## 0. 拆分方法论（原 TASKS.md，压缩收录）
+
+任务按**交付批次**拆，不按模块：真正的推进单位是「一次可验证的交付」——
+我写代码 → 构建 APK → 你安装 → 30 秒验证 → 反馈 → 下一批。每个批次必须满足：
+产出一个可安装的 APK；有一个 30 秒内做完的验证动作；失败时问题范围能收敛到本批内。
+
+验证分两方：沙箱（编译、Python 单测、静态检查、APK 结构）约占 40%，真机（安装、界面、
+通知、后台存活、权限）约占 60%。为了把沙箱占比做大，Python 能力层采用 backend 抽象
+（Android 走 Chaquopy 桥，沙箱走 mock），同一份逻辑两处都能跑。
 
 ---
 
@@ -120,7 +130,7 @@
   不在桌面占图标；`manifest.theme` 指向 CSS，首屏注入 `<style data-skin>`，
   `ui.skin` 选择后切 `disabled` 即时生效、零请求；CSS 注入前清洗 `</style`/`@import`/执行向量。
 - 样式变量化：`--glass` / `--glow1/2` / `--pane-radius/blur/sat/pad/gap` 供主题覆写。
-- 规范见 `docs/THEMES.md`，示例包 `potential-extensions/theme-midnight/`。
+- 规范见 `docs/features/themes/README.md`，示例包 `potential-extensions/theme-midnight/`。
 
 
 ### B6 管理与投放
@@ -249,7 +259,7 @@
 | CI 构建 | `.github/workflows/release.yml`：手动触发或推 `v*` tag |
 | 下载 | <https://github.com/gptuser1/potential/releases/tag/ci-latest> |
 
-APK 与构建目录不入库；需要时按 `HANDOFF.md` §3 重建。版本历史未逐批打 tag，
+APK 与构建目录不入库；构建步骤见根 `README.md`「构建 APK」。版本历史未逐批打 tag，
 0.6.0 是 B6 交付时的版本号，0.7.0 是 B7，0.7.1 是远端扩展仓库，0.7.2 修复刷新报错，0.7.3 将 jsDelivr 设为内置首选镜像。
 
 ---
@@ -261,7 +271,6 @@ APK 与构建目录不入库；需要时按 `HANDOFF.md` §3 重建。版本历�
 - [ ] **T8.3 安装说明**：首次安装、未知来源、后台白名单
 - [ ] **T8.4 首次启动引导**：空桌面时提示「导入 / 创建扩展」
 
-B8 定义见 `docs/TASKS.md` §B8。
 
 ### B7 真机待验证清单
 
