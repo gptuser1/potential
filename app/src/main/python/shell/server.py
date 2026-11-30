@@ -302,6 +302,55 @@ def _api(method, parts, qs, body, headers) -> Response:
                 return error(400, f"没有这个卷或模式非法：{e}")
         return error(404, "只支持 GET /api/mounts 与 add / remove / mode / rename")
 
+    # /api/pkgs   运行时 pip 包管理
+    if parts[:1] == ["pkgs"]:
+        from . import pkgmgr
+
+        if len(parts) == 1 and method == "GET":
+            return json_response(pkgmgr.status())
+        if parts == ["pkgs", "diagnose"] and method == "GET":
+            return json_response(pkgmgr.diagnose())
+        if parts == ["pkgs", "catalog"] and method == "GET":
+            return json_response(pkgmgr.catalog())
+        if parts == ["pkgs", "catalog", "refresh"] and method == "POST":
+            return json_response(pkgmgr.refresh_catalog())
+        if parts == ["pkgs", "config"] and method == "GET":
+            return json_response(pkgmgr.config_state())
+        if parts == ["pkgs", "config"] and method == "POST":
+            body_json = _body_json(body) or {}
+            try:
+                return json_response(pkgmgr.set_config(
+                    index=body_json.get("index"),
+                    gh_proxy=body_json.get("ghProxy"),
+                ))
+            except pkgmgr.ConfigError as e:
+                return json_response({"ok": False, "error": str(e)}, e.status)
+        if parts == ["pkgs", "status"] and method == "GET":
+            return json_response(pkgmgr.status())
+        if parts == ["pkgs", "clear-cache"] and method == "POST":
+            return json_response(pkgmgr.clear_cache())
+        # 安装/移除/重置是阻塞操作：丢后台线程，前端轮询 status。
+        if parts in (["pkgs", "add"], ["pkgs", "remove"], ["pkgs", "reset"]) \
+                and method == "POST":
+            body_json = _body_json(body) or {}
+            specs = body_json.get("specs", [])
+            if parts == ["pkgs", "add"]:
+                specs, err = pkgmgr.validate_specs(specs)
+                if err:
+                    return error(400, err)
+                # add 会把新包并进现有集合再重建，不能直接用 install 覆盖。
+                action = lambda: pkgmgr.add(specs)
+            elif parts == ["pkgs", "remove"]:
+                action = lambda: pkgmgr.remove(specs)
+            else:
+                action = lambda: pkgmgr.reset()
+            import threading
+            threading.Thread(
+                target=action, daemon=True, name="pkg-install"
+            ).start()
+            return json_response({"ok": True, "started": True})
+        return error(404, "只支持 GET /api/pkgs 与 add / remove / reset / status / diagnose / catalog / catalog/refresh / config / clear-cache")
+
     # /api/topology
     if parts == ["topology"] and method == "GET":
         return json_response(_topology())
@@ -520,7 +569,7 @@ def _body_json(body):
 
 def _ext_payload(k) -> dict:
     """扩展列表 + 桌面布局。两者永远一起变，分两个请求只会让前端错位。"""
-    from . import desktop, mount, settings
+    from . import desktop, mount, pkgmgr, settings
 
     exts = k.list_exts()
     conf = settings.get() if settings.ready() else {
@@ -556,6 +605,8 @@ def _ext_payload(k) -> dict:
         "themes": [{"id": t["id"], "name": t["name"]} for t in themes],
         # 挂载卷摘要供设置页展示；treeUri 不返回给前端。
         "mounts": mount.get().list(),
+        # 运行时包摘要（只给已装列表，状态细节走 /api/pkgs）。
+        "pkgInstalled": pkgmgr.status().get("installed", []),
     }
 
 

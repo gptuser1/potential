@@ -11,8 +11,8 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **0.7.3**（versionCode 12），内核 `KERNEL_VERSION = 0.7.3` |
-| 进度 | **B1–B7 已完成**（B6 / B7 沙箱验证，真机待验）；下一步 B8 |
+| 版本 | **0.8.0**（versionCode 13），内核 `KERNEL_VERSION = 0.8.0` |
+| 进度 | **B1–B7 已完成**；运行时 pip（实验性）已接入，真机待验；下一步 B8 |
 | 运行环境 | Android 8.0+（minSdk 26），arm64-v8a |
 | 构建产物 | debug APK ≈ 15 MB |
 

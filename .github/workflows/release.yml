@@ -98,6 +98,9 @@ jobs:
           python tests/test_b6.py
           python tests/test_b7.py
           python tests/test_repo.py
+          python tests/test_theme.py
+          python tests/test_mount.py
+          python tests/test_pkgmgr.py
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
@@ -172,7 +175,7 @@ jobs:
 
           - Version: ${VERSION} (versionCode ${CODE})
           - Commit: ${GITHUB_SHA}
-          - Tests: sandbox suites test_b35 / test_b4 / test_b5 / test_b6 / test_b7 / test_repo passed
+          - Tests: sandbox suites test_b35 / test_b4 / test_b5 / test_b6 / test_b7 / test_repo / test_theme / test_mount / test_pkgmgr passed
           - Signature: shared debug keystore, installable over previous builds
           - SHA-256: \`$(cut -d' ' -f1 "$ASSET.sha256")\`
 
