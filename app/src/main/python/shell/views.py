@@ -1190,7 +1190,6 @@ function setRow(icon, label, note, value, code){
     <span class="sic">${icon}</span>
     <span class="sl"><b>${esc(label)}</b>${
       note ? `<small>${esc(note)}</small>` : ''}</span>
-    ${value ? `<span class="sv">${esc(value)}</span>` : ''}
     <span class="chev">›</span>
   </button>`;
 }
