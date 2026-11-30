@@ -295,6 +295,25 @@ pre{
 .mgtop{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:10px}
 .mgtop .grow{flex:1}
 .mgtop button{padding:6px 11px;font-size:12.5px;border-radius:9px}
+.sortdd{position:relative;margin-left:auto}
+.sortdd summary{
+  list-style:none;cursor:pointer;padding:6px 11px;font-size:12.5px;
+  border:1px solid var(--line);border-radius:9px;background:var(--panel2);
+  color:var(--dim);white-space:nowrap;
+}
+.sortdd summary::-webkit-details-marker{display:none}
+.sortdd summary::after{content:'▾';margin-left:6px;font-size:10px}
+.sortdd[open] summary{color:var(--text);border-color:rgba(76,141,255,.42)}
+.ddmenu{
+  position:absolute;right:0;top:calc(100% + 6px);z-index:50;min-width:112px;
+  background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+  padding:4px;box-shadow:0 10px 26px rgba(0,0,0,.45);
+}
+.ddmenu button{
+  display:block;width:100%;text-align:left;background:none;border:none;
+  padding:8px 10px;font-size:13px;border-radius:7px;color:var(--text);
+}
+.ddmenu button:active{background:#232B34}
 .switch{
   display:flex;align-items:center;gap:9px;background:var(--panel2);
   border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:10px;
@@ -1484,10 +1503,14 @@ function renderMgExts(conf){
       <button class="primary" onclick="openWizard()">创建扩展</button>
       <button onclick="doImport()">导入 zip</button>
       <button class="ghost" onclick="refresh(this)">重新扫描</button>
-      <span class="grow"></span>
-      <button class="ghost" onclick="setSort('size')">按体积</button>
-      <button class="ghost" onclick="setSort('name')">按名称</button>
-      <button class="ghost" onclick="setSort('state')">按状态</button>
+      <details class="sortdd">
+        <summary>排序：${{size:'体积',name:'名称',state:'状态'}[MANAGE.sort] || '体积'}</summary>
+        <div class="ddmenu">
+          <button onclick="setSort('size')">按体积</button>
+          <button onclick="setSort('name')">按名称</button>
+          <button onclick="setSort('state')">按状态</button>
+        </div>
+      </details>
     </div>
     <div class="sh"><span>扩展</span><em>${list.length} 个 · 体积累计 ${
       fmt(list.reduce((a, e) => a + size(e), 0))}</em></div>
@@ -1532,10 +1555,11 @@ function renderMgKernel(conf){
       </div>
     </div>
     <div class="srow">
-      <div class="shd"><b>WebView 缓存</b><span>${fmt((MANAGE.webview || {}).bytes)}</span></div>
-      <div class="smeta">HTTP / Code Cache / DOM Storage / IndexedDB / Cookie${
-        (MANAGE.webview || {}).over200MB ? ' · 超过 200 MB，建议清理' : ''}</div>
-      <div class="sacts"><button onclick="clearWebview(this)">清理</button></div>
+      <div class="shd"><b>WebView 缓存</b></div>
+      <div class="smeta">HTTP / Code Cache / DOM Storage / IndexedDB / Cookie，
+        清理后页面需重新加载</div>
+      <div class="sacts"><button class="danger"
+        onclick="confirmAct(this,'确认清理',() => clearWebview(this))">清缓存</button></div>
     </div>
     <div class="snote">重启是进程级：解释器、WebView 与静态状态全部归零，页面会重新加载。</div>
   `;
@@ -2926,7 +2950,7 @@ function renderStore(d, sel){
   if(cacheAll) clean.push(crow('扩展缓存', cacheAll, '各扩展 cache/ 中的可再生文件', "wipe('caches', this)"));
   if(d.webview && d.webview.bytes) clean.push(crow('WebView 缓存', d.webview.bytes,
     (d.webview.over200MB ? '超过 200 MB，建议清理 · ' : '') +
-    'HTTP / Code Cache / DOM Storage / IndexedDB / Cookie',
+    '位于 app_webview，属于系统缓存 · HTTP / Code Cache / DOM Storage / IndexedDB / Cookie',
     "clearWebview(this)"));
   if(d.tmp && d.tmp.bytes) clean.push(crow('临时文件', d.tmp.bytes, '导入 zip 的解压残留，启动时自动清理', "wipe('tmp', this)"));
   if(d.backup && d.backup.count) clean.push(crow('安装备份', d.backup.bytes,
