@@ -1,6 +1,8 @@
 # Gradle / Android
 .gradle/
 build/
+# pip 源码里的 operations/build 是真实模块（非 Gradle 产物），CI 构建必须带上
+!app/src/main/python/pip/_internal/operations/build/
 captures/
 .externalNativeBuild/
 .cxx/
