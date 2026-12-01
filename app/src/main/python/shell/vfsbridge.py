@@ -69,6 +69,17 @@ def _vfs_split(path):
         return None
     if first not in names:
         return None
+    # 内核自身的真实路径一律透传：只要真实文件系统上这个路径存在，
+    # 就绝不当成虚拟路径处理。这是防止全局 patch 误伤内核的关键闸门——
+    # 例如 /data/user/0/... 即使某段与卷名重合，真实存在就直接透传。
+    try:
+        _orig["lstat"](s)
+        return None
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        # 父目录缺失等其他 OS 错误：真实路径不可达，按虚拟路径处理
+        pass
     return vfs_mod.get(), s
 
 
@@ -228,12 +239,21 @@ def _dir_entries(items):
     return [_DirEntry(it) for it in items]
 
 
-def _remove(path):
-    hit = _vfs_split(path)
-    if hit is None:
-        return _orig["remove"](path)
-    vfs, vpath = hit
-    return vfs.remove(vpath)
+def _make_remove(kind):
+    """生成 remove / unlink / rmdir 的包装，各自透传给对应的原生函数。
+
+    三者语义不同（rmdir 只能删空目录、unlink/remove 删文件），且 shutil.rmtree
+    会传 dir_fd 等关键字参数——必须保留原生签名，否则内核启动清理 staging 时
+    会因签名不匹配或「对目录调用 os.remove」而崩溃。
+    """
+    def fn(path, *args, **kwargs):
+        hit = _vfs_split(path)
+        if hit is None:
+            return _orig[kind](path, *args, **kwargs)
+        vfs, vpath = hit
+        return vfs.remove(vpath)
+    fn.__name__ = kind
+    return fn
 
 
 def _makedirs(path, mode=0o777, exist_ok=False):
@@ -268,6 +288,7 @@ def install():
             "open": builtins.open,
             "io_open": io.open,
             "stat": os.stat,
+            "lstat": os.lstat,
             "listdir": os.listdir,
             "scandir": os.scandir,
             "remove": os.remove,
@@ -281,9 +302,11 @@ def install():
         os.stat = _stat_fn
         os.listdir = _listdir
         os.scandir = _scandir
-        os.remove = _remove
-        os.unlink = _remove
-        os.rmdir = _remove
+        # 三种删除各自包装、各自透传，绝不能共用一个函数：
+        # rmdir 删空目录、unlink/remove 删文件，签名与语义都不同。
+        os.remove = _make_remove("remove")
+        os.unlink = _make_remove("unlink")
+        os.rmdir = _make_remove("rmdir")
         os.makedirs = _makedirs
         os.mkdir = _mkdir
         _installed = True
@@ -298,6 +321,7 @@ def uninstall():
         builtins.open = _orig["open"]
         io.open = _orig["io_open"]
         os.stat = _orig["stat"]
+        os.lstat = _orig["lstat"]
         os.listdir = _orig["listdir"]
         os.scandir = _orig["scandir"]
         os.remove = _orig["remove"]

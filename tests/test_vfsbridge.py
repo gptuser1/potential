@@ -102,6 +102,29 @@ with open(real_file, "w", encoding="utf-8") as f:
 check("真实 open 不受影响", open(real_file, encoding="utf-8").read() == "real")
 check("真实 os.path 不受影响", os.path.exists(real_file) and os.path.getsize(real_file) == 4)
 
+# 回归：内核启动时 pkgmgr 用 shutil.rmtree 清 staging。曾因 os.rmdir/os.unlink/
+# 与 os.remove 共用一个包装（签名不兼容、对目录调 remove）导致内核起不来。
+staging = os.path.join(tmp, "pkg", "staging", "sub")
+os.makedirs(staging, exist_ok=True)
+with open(os.path.join(staging, "leftover.tmp"), "w") as f:
+    f.write("half-installed")
+try:
+    shutil.rmtree(os.path.join(tmp, "pkg"))
+    check("真实 shutil.rmtree 透传（os.rmdir/unlink 带 dir_fd）",
+          not os.path.exists(os.path.join(tmp, "pkg")))
+except Exception as e:
+    check("真实 shutil.rmtree 透传（os.rmdir/unlink 带 dir_fd）", False, repr(e))
+
+rdir = os.path.join(tmp, "rdir")
+os.makedirs(rdir, exist_ok=True)
+rfile = os.path.join(rdir, "f.txt")
+with open(rfile, "w") as f:
+    f.write("x")
+os.unlink(rfile)
+check("真实 os.unlink 删文件", not os.path.exists(rfile))
+os.rmdir(rdir)
+check("真实 os.rmdir 删空目录", not os.path.exists(rdir))
+
 print("\n[7] 卸载还原")
 vfsbridge.uninstall()
 check("uninstall 生效", not vfsbridge.is_installed())
