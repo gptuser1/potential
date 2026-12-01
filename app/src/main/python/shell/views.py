@@ -895,6 +895,7 @@ function toggleEdit(on){
   EDITING = on === undefined ? !EDITING : on;
   document.body.classList.toggle('editing', EDITING);
   if(!EDITING) saveOrder();
+  window.__syncNav && window.__syncNav();
 }
 
 async function hideExt(id){
@@ -956,7 +957,7 @@ function openMenu(id){
   $('#menu').classList.add('on');
 }
 
-function closeMenu(){ $('#menu').classList.remove('on'); }
+function closeMenu(){ $('#menu').classList.remove('on'); window.__syncNav && window.__syncNav(); }
 
 /** 右上角只做一件事：进设置。其余能力已归位到设置各级页面。 */
 function openMain(){
@@ -1174,11 +1175,13 @@ function openManage(){
   $('#manage').classList.add('on');
   $('#manageBody').scrollTop = 0;
   manageLoad();
+  window.__syncNav && window.__syncNav();
 }
 function closeManage(){
   $('#manage').classList.remove('on');
   MSUB = null;               // 关闭即复位，下次打开从设置根开始
   MEDIT = null;
+  window.__syncNav && window.__syncNav();
 }
 
 function mgGo(sub){
@@ -1186,12 +1189,14 @@ function mgGo(sub){
   MEDIT = null;
   renderManage();
   $('#manageBody').scrollTop = 0;
+  window.__syncNav && window.__syncNav();
 }
 function mgBack(){
   MSUB = null;
   MEDIT = null;
   renderManage();
   $('#manageBody').scrollTop = 0;
+  window.__syncNav && window.__syncNav();
 }
 
 async function manageLoad(btn){
@@ -3135,7 +3140,8 @@ window.__onShow = () => { load(); };
 // 系统返回键：由宿主先问桌面。按最上层优先逐层回退，返回 true 表示
 // 已消费；返回 false 表示桌面没有可退的层，宿主再决定退出 APP。
 window.__deskBack = () => {
-  const on = id => $('#' + id).classList.contains('on');
+  const $ = s => document.querySelector(s);
+  const on = id => { const el = document.getElementById(id); return !!el && el.classList.contains('on'); };
   // 模态层：从后往前（后开的盖在上面）
   if(on('wizard')){ closeWizard(); return true; }
   if(on('repo')){ closeRepo(); return true; }
@@ -3151,6 +3157,38 @@ window.__deskBack = () => {
 };
 addEventListener('pageshow', e => { if(e.persisted) load(); });
 document.addEventListener('visibilitychange', () => { if(!document.hidden) load(); });
+
+// ---- 一个栈：桌面 DOM 层镜像进 Shell.nav ----
+// 当前打开的是哪一层，就压到哪一层；“下一级”只给确实能左滑进入的层声明，没有就不注册。
+(function(){
+  const nav = window.Shell && window.Shell.nav; if(!nav || !nav.IS_DESK) return;
+  const on = id => $('#' + id).classList.contains('on');
+  const SETTLE = 30;                 // 等 DOM 状态真正翻转后再采样
+  function chainNow(){
+    const c = [
+      {id:'desk.home', next: on('menu')||on('log')||on('editor')||on('repo')||on('wizard')||on('manage') ? null : {id:'desk.settings', onOpen:()=>openManage()}}
+    ];
+    if(on('menu'))    c.push({id:'desk.menu',    next:null, onBack:()=>{closeMenu(); return true;}});
+    else if(on('log'))    c.push({id:'desk.log',  next:null, onBack:()=>{closeLog(); return true;}});
+    else if(on('editor')) c.push({id:'desk.editor',next:null, onBack:()=>{closeEditor(); return true;}});
+    else if(on('repo'))   c.push({id:'desk.repo', next:null, onBack:()=>{closeRepo(); return true;}});
+    else if(on('wizard')) c.push({id:'desk.wizard',next:null, onBack:()=>{closeWizard(); return true;}});
+    else if(on('manage')){
+      c.push({id:'desk.settings', next: MSUB ? null : {id:'desk.topo', onOpen:()=>mgGo('topo')},
+              onBack:()=>{closeManage(); return true;}});
+      if(MSUB) c.push({id:'desk.'+MSUB, next:null, onBack:()=>{mgBack(); return true;}});
+    }
+    return c;
+  }
+  window.__syncNav = () => setTimeout(() => nav.resync(chainNow()), SETTLE);
+  nav.resync(chainNow());
+  const deskBack = window.__deskBack;
+  window.__deskBack = function(){
+    const r = deskBack ? deskBack() : false;
+    window.__syncNav();
+    return r;
+  };
+})();
 
 // 卡片自己会变（计数器涨了），但桌面不知道，隔一会儿问一次
 let CARD_REFRESH_TIMER = null;
@@ -3174,6 +3212,7 @@ _HEAD = """<!doctype html>
 <title>Potential</title>
 <style>__CSS__</style>
 __THEMES__
+<script src="/shell/nav.js"></script><script src="/shell/gestures.js"></script>
 </head><body>
 <header>
   <div class="title">

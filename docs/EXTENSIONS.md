@@ -90,6 +90,24 @@ def setup(ctx):
 </html>
 ```
 
+### 1.4.1 页面导航与刷新（内核注入）
+
+内核会在每个扩展 HTML 的 `<head>` 后自动注入 `/shell/nav.js`、`/shell/gestures.js`，
+扩展不用自己引；桌面页同样注入。
+
+- **一个栈**：`Shell.nav.push({id, url?, next?, onOpen?})` 进一层，`Shell.back()` /
+  右滑退一层。`Shell.nav.depth()` / `Shell.nav.current()` 可查。“上一级”就是栈里
+  下面那条，扩展不声明 `up`。
+- **多页**：入口页 `Shell.nav.initRoot('xxx.index', {id:'xxx.detail', url:'detail.html'})`；
+  子页 `Shell.nav.initRoot('xxx.detail', null)`。没有下一级就不声明 `next`，左滑无动作。
+- **方向**：右滑 = 返回上一级；左滑 = 进入下一级。手势只从左右边缘 28dp 起手，
+  `window.__noSwipeNav = true` 可整页关断（游戏 / 横向滚动页）。
+- **越界**：扩展不能把跳转指到别的扩展，跨回桌面交给 `Shell.back()`。
+- **刷新**：回到页面要更新数据统一挂 `window.__onShow`；内核 `showTop()` 会在页面
+  成为栈顶时（点进 / 右滑返回 / App 切前台）调一次。`setInterval` 轮询在 WebView
+  后台会被节流，不能只靠它。
+- **不做下拉刷新**：要手动刷新就加页内按钮。
+
 ### 1.5 安装与重载
 
 - 真机：主菜单 →「导入 zip」，选中打包好的 zip。

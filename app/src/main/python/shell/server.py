@@ -73,6 +73,8 @@ def dispatch(method: str, raw_path: str, query: str, body: bytes, headers) -> Re
             return _api(method, parts[1:], qs, body, headers)
         if parts[0] == "ext":
             return _ext(method, parts[1:], qs, body, headers)
+        if parts[0] == "shell":
+            return _shell_asset(parts[1:])
         return error(404, f"没有这个路径：{path}")
     except Exception:
         tb = traceback.format_exc()
@@ -988,4 +990,22 @@ def _serve(target: Path) -> Response:
         body = target.read_bytes()
     except OSError as e:
         return error(500, f"读文件失败：{e.strerror}")
+    if ctype.startswith("text/html"):
+        from . import nav_assets
+        body = nav_assets.inject(body.decode("utf-8", "replace")).encode("utf-8")
     return Response(200, body, ctype, NO_STORE)
+
+
+# 内核自己的前端脚本（导航栈 + 手势），给桌面页与扩展页 <script src> 用
+_SHELL_ASSETS = {
+    "nav.js": ("application/javascript; charset=utf-8", "NAV_JS"),
+    "gestures.js": ("application/javascript; charset=utf-8", "GESTURES_JS"),
+}
+
+
+def _shell_asset(parts):
+    if not parts or parts[0] not in _SHELL_ASSETS or len(parts) > 1:
+        return error(404, "没有这个内核脚本")
+    from . import nav_assets
+    ctype, attr = _SHELL_ASSETS[parts[0]]
+    return Response(200, getattr(nav_assets, attr).encode("utf-8"), ctype, NO_STORE)

@@ -305,10 +305,12 @@ class MainActivity : AppCompatActivity() {
         if (top == null) {
             errBox.visibility = View.GONE
             loading.visibility = View.GONE
-            desk.post {
-                // 桌面 WebView 一直活着，不会重新加载，只能显式叫它刷新一次
-                desk.evaluateJavascript("window.__onShow && window.__onShow()", null)
-            }
+        }
+        // 桌面与扩展 WebView 都是常驻复用的，不会重新加载，只能显式叫它刷新一次。
+        // 不给这个通知，扩展（httpd 请求次数等）回到页面时停在旧值，得重进才更新。
+        val showView = top?.view ?: desk
+        showView.post {
+            showView.evaluateJavascript("window.__onShow && window.__onShow()", null)
         }
     }
 
