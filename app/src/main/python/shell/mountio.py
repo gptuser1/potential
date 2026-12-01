@@ -21,8 +21,15 @@ from pathlib import Path
 MAX_READ = 64 * 1024 * 1024
 
 
-class MountIOError(Exception):
-    """后端读写失败。message 直接给人看。"""
+class MountIOError(OSError):
+    """后端读写失败。message 直接给人看。
+
+    继承 OSError 而不是 Exception：vfs 桥冒充内置文件 API，第三方库
+    (PIL / numpy / pandas ...) 存读文件普遍用 except OSError 兜底。若抛
+    非 OSError 的异常会穿透它们的兜底逻辑，在真机直接崩；沙箱后端抛标准
+    异常，所以测试发现不了这种差异。继承 OSError 让桥的异常契约与真实
+    文件系统一致。
+    """
 
 
 class SafBridgeIO:

@@ -133,6 +133,29 @@ except FileNotFoundError:
 except mountio.MountIOError as e:
     check("rb 不存在抛 FileNotFoundError", False, f"错误地抛了 MountIOError: {e}")
 
+print("\n[3c] 异常契约：MountIOError 属 OSError，能被第三方库常规兜底捕获")
+check("MountIOError 是 OSError 子类", issubclass(mountio.MountIOError, OSError))
+
+class _WriteFailVfs(_BoomVfs):
+    def write_bytes(self, vpath, data):
+        raise mountio.MountIOError("SAF 操作失败：授权失效")
+
+    def write_text(self, vpath, data, encoding="utf-8"):
+        raise mountio.MountIOError("SAF 操作失败：授权失效")
+
+
+# 第三方库（PIL/pandas 等）存盘失败时普遍 except OSError 兜底。写入失败
+# 必须能被这个常规兜底捕获，不能在真机以非 OSError 异常穿透。
+wf = vfsbridge._VfsFile(_WriteFailVfs(), "/home/scripts/fail.png", "wb")
+wf.write(b"data")
+try:
+    wf.close()
+    check("写失败被 except OSError 捕获", False, "未抛异常")
+except OSError:
+    check("写失败被 except OSError 捕获", True)
+except Exception as e:
+    check("写失败被 except OSError 捕获", False, f"穿透为非 OSError: {type(e).__name__}")
+
 print("\n[4] os.path 系列（经 os.stat）")
 check("exists", os.path.exists("/home/scripts/a.txt"))
 check("isfile", os.path.isfile("/home/scripts/a.txt"))
