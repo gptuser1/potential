@@ -656,9 +656,11 @@ ctx.service.withdraw("ledger.api")
 - 一个服务可以调用的方法 = 对象的公开可调用属性，或者 dict 里的公开可调用值。
 
 **对外接口必须有契约文档。** `ctx.service.provide` 出去的能力就是跨扩展公开
-API，调用方不该靠翻 `main.py` 猜签名。凡是 `manifest.json` 声明了 `service`
-权限的扩展，须在扩展目录提供 `SERVICE.md`（或 README 的固定小节），每个
-service 一节，字段固定：
+API，调用方不该靠翻 `main.py` 猜签名。凡是**用 `ctx.service.provide` 对外提供
+了服务**的扩展，须在扩展目录提供 `SERVICE.md`（或 README 的固定小节），每个
+service 一节，字段固定。注意触发条件是「提供」而非「声明 `service` 权限」——
+该权限提供方和调用方都要声明，只调用（`ctx.use`）不 `provide` 的扩展（如 repl）
+没有对外接口，不需要 `SERVICE.md`：
 
 ```
 ## service: <名字>
