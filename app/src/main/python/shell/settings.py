@@ -2,7 +2,7 @@
 
 只放「影响内核/桌面行为」的开关，不放扩展自己的配置。写进 files/settings.json：
 
-    {"extensionsEnabled": true, "disabled": ["lab"], "pausedRunning": [],
+    {"extensionsEnabled": true, "disabled": ["example-lab"], "pausedRunning": [],
      "watchdogTimeout": 5, "cardRefresh": 15, "httpTimeout": 15,
      "ui": {"theme": "dark", "view": "grid", "density": "normal",
             "font": "normal", "accent": "#4C8DFF", "cards": true,

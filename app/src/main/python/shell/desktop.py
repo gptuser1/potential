@@ -2,7 +2,7 @@
 
 布局是内核的状态，不属于任何扩展。写进 files/desktop.json：
 
-    {"order": ["pulse", "counter"], "hidden": ["lab"], "at": 1732...}
+    {"order": ["example-pulse", "example-counter"], "hidden": ["example-lab"], "at": 1732...}
 
 两条纪律：
 

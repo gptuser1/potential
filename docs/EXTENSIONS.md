@@ -778,7 +778,7 @@ async function api(path, opt = {}) {
 
 | 方法 | 扩展页可用 | 说明 |
 |---|---|---|
-| `Shell.open(id, path)` | 是 | 打开另一个扩展的页面，例如 `Shell.open('pulse', '/')` |
+| `Shell.open(id, path)` | 是 | 打开另一个扩展的页面，例如 `Shell.open('example-pulse', '/')` |
 | `Shell.back()` | 是 | 返回上一个 WebView（等价于系统返回） |
 | `Shell.version()` | 是 | 返回内核 / Python / 平台状态字符串 |
 | `Shell.pickZip()` | 否 | 桌面专用，扩展页调用无效 |
@@ -1100,13 +1100,13 @@ index.json                 仓库清单
   "updated": "2026-11-29",
   "extensions": [
     {
-      "id": "remote-demo",
+      "id": "example-remote-demo",
       "name": "远端示例",
       "version": "1.0.0",
       "description": "从远端仓库按需下载的示例扩展",
       "color": "#7C5CFF",
       "permissions": [],
-      "path": "remote-demo",
+      "path": "example-remote-demo",
       "files": ["manifest.json", "main.py", "web/index.html", "icon.svg"]
     }
   ]

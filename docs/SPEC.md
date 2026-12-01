@@ -399,10 +399,10 @@ v1 不实现 AI 通道（Q6 已关闭）。但"把代码放进手机、改坏了
   "updated": "2026-11-29",
   "extensions": [
     {
-      "id": "remote-demo",
+      "id": "example-remote-demo",
       "name": "远端示例",
       "version": "1.0.0",
-      "path": "remote-demo",
+      "path": "example-remote-demo",
       "files": ["manifest.json", "main.py", "web/index.html", "icon.svg"]
     }
   ]
