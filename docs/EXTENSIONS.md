@@ -655,6 +655,25 @@ ctx.service.withdraw("ledger.api")
 - 代理按名字现查，提供方重载后调用方手里的代理仍然有效。
 - 一个服务可以调用的方法 = 对象的公开可调用属性，或者 dict 里的公开可调用值。
 
+**对外接口必须有契约文档。** `ctx.service.provide` 出去的能力就是跨扩展公开
+API，调用方不该靠翻 `main.py` 猜签名。凡是 `manifest.json` 声明了 `service`
+权限的扩展，须在扩展目录提供 `SERVICE.md`（或 README 的固定小节），每个
+service 一节，字段固定：
+
+```
+## service: <名字>
+- 方法：<name>(参数: 类型, ...) -> 返回值类型
+- 权限：service
+- 副作用：是否写 store / 发 bus / 落 fs
+- 失败：抛异常还是返回 {ok:false, error}
+- 示例：ctx.use("<名字>").<method>(...)
+- 稳定性：实验 / 稳定
+```
+
+具体参数、返回值、副作用、失败形态以该扩展的 `SERVICE.md` / `main.py` 注释
+为准；范本见 `potential-extensions/matplotlib-plot/SERVICE.md`。发布检查会把
+「声明了 service 权限却缺文档」判为不通过（见扩展仓 AGENTS.md 发布清单）。
+
 ### 5.13 设备、日志与其他
 
 ```python
