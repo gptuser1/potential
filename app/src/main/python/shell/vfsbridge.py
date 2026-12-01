@@ -98,13 +98,22 @@ class _VfsFile:
         self._binary = "b" in mode
         self._writable = any(c in mode for c in "wax+")
         self._closed = False
+
+        # 只有「读」和「追加」才需要把已有内容载进缓冲。w / w+ / x / x+ 是
+        # 新建或截断，必须从空开始：PIL 存图正是 open(path, "w+b")，若在
+        # 这里去读一个尚不存在的文件，真机 SAF 抛的是 MountIOError（不是
+        # FileNotFoundError），会冒泡成脚本崩溃。
+        # 用 vfs.exists 判断而不是靠异常类型兜底——两种 IO 后端抛的异常
+        # 种类不同，靠 except 兜必然漏一个。
+        read_existing = ("r" in mode or "a" in mode)
+        exists = vfs.exists(vpath)
+        # "r" / "r+"：目标必须已存在，语义与内置 open 一致。
+        if "r" in mode and not exists:
+            raise FileNotFoundError(vpath)
         data = b"" if self._binary else ""
-        if any(c in mode for c in "ra+"):
-            try:
-                data = (vfs.read_bytes(vpath) if self._binary
-                        else vfs.read_text(vpath, self._encoding))
-            except FileNotFoundError:
-                data = b"" if self._binary else ""
+        if read_existing and exists:
+            data = (vfs.read_bytes(vpath) if self._binary
+                    else vfs.read_text(vpath, self._encoding))
         self._buf = io.BytesIO(data) if self._binary else io.StringIO(data)
         if "a" in mode:
             self._buf.seek(0, io.SEEK_END)

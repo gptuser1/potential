@@ -79,6 +79,60 @@ try:
 except ImportError:
     print("  skip PIL（环境无 pillow）")
 
+print("\n[3b] 新建模式不读 + 后端异常类型差异（真机 PIL 存图回归）")
+
+class _BoomVfs:
+    """模拟真机 SafBridgeIO：读不存在的文件抛 MountIOError，不是 FileNotFoundError。"""
+    def __init__(self):
+        self.reads = []
+        self.writes = {}
+
+    def exists(self, vpath):
+        return vpath in self.writes
+
+    def read_bytes(self, vpath):
+        self.reads.append(vpath)
+        raise mountio.MountIOError(f"SAF 操作失败：FileNotFoundException: {vpath}")
+
+    def read_text(self, vpath, encoding="utf-8"):
+        self.reads.append(vpath)
+        raise mountio.MountIOError(f"SAF 操作失败：FileNotFoundException: {vpath}")
+
+    def write_bytes(self, vpath, data):
+        self.writes[vpath] = data
+        return vpath
+
+    def write_text(self, vpath, data, encoding="utf-8"):
+        self.writes[vpath] = data.encode(encoding)
+        return vpath
+
+
+# PIL.Image.save 内部就是 open(path, "w+b")：w+b 带 "+"，旧代码会去读一个
+# 还不存在的文件，真机后端抛 MountIOError 未被兜住 -> 存图崩溃。
+boom = _BoomVfs()
+f = vfsbridge._VfsFile(boom, "/home/scripts/new.png", "w+b")
+f.write(b"\x89PNG-fake")
+f.close()
+check("w+b 新建不触发读", boom.reads == [], str(boom.reads))
+check("w+b 新建仍正确写回", boom.writes.get("/home/scripts/new.png") == b"\x89PNG-fake")
+
+# w / wb 同样不能读；含 a / r 的已有文件才读。
+for mode in ("w", "wb", "w+", "w+b", "x", "xb"):
+    b = _BoomVfs()
+    fo = vfsbridge._VfsFile(b, "/home/scripts/z", mode)
+    fo.close()
+    check(f"{mode} 不触发读", b.reads == [], str(b.reads))
+
+# 只读模式目标不存在，必须像内置 open 一样抛 FileNotFoundError。
+b = _BoomVfs()
+try:
+    vfsbridge._VfsFile(b, "/home/scripts/missing", "rb")
+    check("rb 不存在抛 FileNotFoundError", False, "未抛异常")
+except FileNotFoundError:
+    check("rb 不存在抛 FileNotFoundError", True)
+except mountio.MountIOError as e:
+    check("rb 不存在抛 FileNotFoundError", False, f"错误地抛了 MountIOError: {e}")
+
 print("\n[4] os.path 系列（经 os.stat）")
 check("exists", os.path.exists("/home/scripts/a.txt"))
 check("isfile", os.path.isfile("/home/scripts/a.txt"))
