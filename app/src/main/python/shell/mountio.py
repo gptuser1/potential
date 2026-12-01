@@ -42,6 +42,10 @@ class SafBridgeIO:
             self._bridge = jclass("com.potential.shell.MountBridge")
         return self._bridge
 
+    def describe(self, uri) -> str:
+        """treeUri -> 给人看的真实文件系统路径。展示用，不代表有直接文件权限。"""
+        return str(self._call(self._b().describePath, str(uri)))
+
     @staticmethod
     def _call(fn, *a):
         """Java 异常统一转成 MountIOError，不让 JNI 细节漏进扩展。
@@ -102,6 +106,10 @@ class LocalDirIO:
 
     def __init__(self, root_base=None):
         self.root_base = Path(root_base).resolve() if root_base else None
+
+    def describe(self, uri) -> str:
+        """本地策略下 treeUri 就是目录路径，直接展开成绝对路径。"""
+        return str(self._root(uri))
 
     def _root(self, uri) -> Path:
         p = Path(str(uri)).expanduser().resolve()

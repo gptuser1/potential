@@ -1614,7 +1614,7 @@ function renderMgMounts(){
         <div class="shd"><b>重命名卷</b><span>${v.read_only ? '只读' : '可写'}</span></div>
         <input class="mntin" id="mntName" maxlength="32" value="${esc(v.name)}"
           autocapitalize="off" autocomplete="off" spellcheck="false">
-        <div class="snote">只能用英文、数字、下划线、减号，1–32 个字符。</div>
+        <div class="snote">只能用英文、数字、下划线、减号，1–32 个字符，且不能是保留名 data。</div>
         <div class="sacts">
           <button class="primary" onclick="mountRenameSave(${jsq(v.name)}, this)">保存</button>
           <button class="ghost" onclick="mountRenameCancel()">取消</button>
@@ -1627,6 +1627,7 @@ function renderMgMounts(){
         <span>${v.read_only ? '只读' : '可写'}</span>
       </div>
       <div class="smeta">ctx.mount.get('${esc(v.name)}')</div>
+      <div class="smeta" title="实际文件系统路径">实际路径：${esc(v.path || '未知')}</div>
       <div class="sacts">
         <button class="ghost" onclick="mountRenameStart(${jsq(v.name)})">重命名</button>
         <button onclick="mountMode(${jsq(v.name)}, '${v.read_only ? 'rw' : 'ro'}', this)">
@@ -1639,11 +1640,11 @@ function renderMgMounts(){
     <div class="sh"><span>挂载卷</span><em>${list.length} 个</em></div>
     <div class="srow">
       <div class="shd"><b>把文件夹挂进来</b><span>系统授权</span></div>
-      <div class="smeta">选一个文件夹，扩展通过卷名访问，看不到真实路径。</div>
+      <div class="smeta">选一个文件夹，扩展通过卷名访问；实际路径在下方列出，仅用于查看。</div>
       <div class="sacts"><button onclick="doPickMount(this)">＋ 添加文件夹</button></div>
       <div class="snote">默认只读；需要写入时改模式。卷名只能使用英文、数字、
-        下划线和减号，添加后可在下方重命名。文件夹授权由系统保存，
-        可在系统设置里随时收回。</div>
+        下划线和减号，且不能是保留名 data（与系统路径冲突），添加后可在下方重命名。
+        文件夹授权由系统保存，可在系统设置里随时收回。</div>
     </div>
     ${rows || '<div class="snote">还没有挂载卷。</div>'}
     <div class="snote" style="margin-top:14px">扩展要在 manifest 的 permissions 里声明
@@ -1689,6 +1690,10 @@ async function mountRenameSave(old, btn){
   const to = (($('#mntName') || {}).value || '').trim();
   if(!/^[A-Za-z0-9_-]{1,32}$/.test(to)){
     toast('卷名只能用英文、数字、下划线、减号（1–32 位）', 3200);
+    return;
+  }
+  if(to.toLowerCase() === 'data'){
+    toast('data 是系统保留名，不能用作卷名', 3200);
     return;
   }
   if(to === old){ MEDIT = null; renderMgMounts(); return; }

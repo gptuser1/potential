@@ -92,6 +92,7 @@ eq("add 返回名字", res["name"], "photos")
 eq("names", mgr.names(), ["photos"])
 eq("list 不泄露 treeUri", mgr.list()[0].keys() >= {"name", "mode", "read_only"}, True)
 check("list 不含 uri 字段", "uri" not in mgr.list()[0])
+eq("list 带实际路径（本地后端）", mgr.list()[0]["path"], str(tree))
 
 vol = mgr.get("photos")
 check("get 返回 Volume", isinstance(vol, Volume))
@@ -112,6 +113,15 @@ for bad in ("照片", "a b", "a/b", "a.b", "-" * 33, "", None):
         check(f"拒绝非法卷名 {bad!r}", False, "没抛异常")
     except ValueError:
         check(f"拒绝非法卷名 {bad!r}", True)
+
+# 保留名 data（大小写不敏感）：与内核真实路径 /data/... 冲突
+for bad in ("data", "Data", "DATA"):
+    eq(f"valid_name 拒绝保留名 {bad}", mount.valid_name(bad), "")
+    try:
+        mgr.add(bad, str(tree))
+        check(f"add 拒绝保留名 {bad}", False, "没抛异常")
+    except ValueError:
+        check(f"add 拒绝保留名 {bad}", True)
 
 mgr.add("docs", str(tree))
 eq("add 默认只读", mgr.get("docs").read_only, True)
@@ -173,6 +183,19 @@ print("\n[7] manager 单例")
 s = mount.init(root, io=io)
 check("init 返回 manager", isinstance(s, mount.MountManager))
 check("get 返回同一实例", mount.get() is s)
+
+print("\n[8] SAF describePath 转发（桩 bridge，验证 Python 侧接线）")
+class StubBridge:
+    @staticmethod
+    def describePath(uri):
+        # 模拟 Kotlin: primary:Download -> /storage/emulated/0/Download
+        if "primary" in uri:
+            return "/storage/emulated/0/Download"
+        return uri
+saf = mountio.SafBridgeIO(bridge=StubBridge)
+eq("SafBridgeIO.describe 转发 Kotlin",
+   saf.describe("content://.../tree/primary%3ADownload"),
+   "/storage/emulated/0/Download")
 
 print("\n======== 结果 ========")
 print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")

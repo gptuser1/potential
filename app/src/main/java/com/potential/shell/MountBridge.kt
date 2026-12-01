@@ -200,6 +200,34 @@ object MountBridge {
         }
     }
 
+    /**
+     * 把 treeUri 解析成给人看的文件系统路径（仅展示，不代表应用有直接文件权限）。
+     * 外部存储文档的 document id 形如 "primary:Download" 或 "XXXX-XXXX:DCIM"：
+     *   primary -> /storage/emulated/0
+     *   卷序列号 -> /storage/<序列号>
+     * 其余 provider 无法映射到真实路径时，返回 document id 本身，至少能看出挂的是哪。
+     */
+    @JvmStatic
+    fun describePath(uri: String): String {
+        return try {
+            val id = DocumentsContract.getTreeDocumentId(Uri.parse(uri)) ?: return uri
+            val colon = id.indexOf(':')
+            if (colon < 0) return id
+            val root = id.substring(0, colon)
+            val rest = Uri.decode(id.substring(colon + 1))
+            val base = if (root.equals("primary", ignoreCase = true)) {
+                "/storage/emulated/0"
+            } else if (root.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"))) {
+                "/storage/$root"
+            } else {
+                return "$root:$rest"
+            }
+            if (rest.isBlank()) base else "$base/$rest"
+        } catch (t: Throwable) {
+            uri
+        }
+    }
+
     private fun msg(t: Throwable): String =
         t.message?.take(200) ?: t.javaClass.simpleName
 }

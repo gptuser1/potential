@@ -27,7 +27,10 @@ from typing import Protocol, runtime_checkable
 from . import mountio
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
-NAME_HINT = "卷名只能用英文、数字、下划线和减号，长度 1–32"
+# 内核真实路径占用的顶层名禁止作卷名：挂一个叫 data 的卷会让虚拟路径判定
+# 与 /data/user/0/... 这类内核路径混淆（见 vfsbridge）。大小写不敏感。
+RESERVED_NAMES = frozenset({"data"})
+NAME_HINT = "卷名只能用英文、数字、下划线和减号，长度 1–32，且不能是保留名 data"
 MODES = ("ro", "rw")
 
 
@@ -267,12 +270,24 @@ class MountManager:
             return sorted(self._mounts)
 
     def list(self) -> list:
-        """给管理页：卷名 + 模式，不泄露 treeUri。"""
+        """给管理页：卷名 + 模式 + 实际文件系统路径（展示用）。"""
         with _lock:
-            return [
-                {"name": n, "mode": v["mode"], "read_only": v["mode"] != "rw"}
-                for n, v in sorted(self._mounts.items())
-            ]
+            rows = [(n, dict(v)) for n, v in sorted(self._mounts.items())]
+        io = self._io
+        out = []
+        for n, v in rows:
+            uri = v["uri"]
+            path = uri  # 回退：解析失败时至少给出原始 treeUri
+            if io is not None:
+                try:
+                    path = io.describe(uri) or uri
+                except Exception:
+                    pass
+            out.append({
+                "name": n, "mode": v["mode"],
+                "read_only": v["mode"] != "rw", "path": path,
+            })
+        return out
 
     def has(self, name) -> bool:
         with _lock:
@@ -368,7 +383,11 @@ class MountManager:
 
 def valid_name(name) -> str:
     n = str(name or "").strip()
-    return n if NAME_RE.match(n) else ""
+    if not NAME_RE.match(n):
+        return ""
+    if n.lower() in RESERVED_NAMES:
+        return ""
+    return n
 
 
 def init(data_dir, io=None, log=None) -> MountManager:
