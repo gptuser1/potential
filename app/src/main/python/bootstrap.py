@@ -18,6 +18,7 @@ from shell import (
     service,
     settings,
     store,
+    vfsbridge,
     watchdog,
 )
 
@@ -123,6 +124,10 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         platform.init(data_dir or ".", log=klog, force_sandbox=False)
         # 挂载卷的后端要等 platform 选完（真机 SAF / 沙箱本地目录）再注入。
         mount.init(data_dir or ".", io=platform.get().mount_io(), log=klog)
+        # 虚拟路径桥：让脚本里 open('/<卷名>/...') 落到 ctx.vfs，而不是真机上
+        # 不存在的绝对路径（matplotlib savefig 等库都走内置 open）。必须在
+        # 扩展 restore 之前装好；只拦已挂载卷的虚拟路径，其余原样透传。
+        vfsbridge.install()
         # 运行时包：建目录骨架 + 恢复声明。原生库预加载和 sys.path 挂载在
         # _restore 之前做，让扩展 setup 里就能 import 已安装的包。
         pkgmgr.init(data_dir or ".", log=klog)
