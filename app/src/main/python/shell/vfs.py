@@ -30,6 +30,7 @@
   * 根下目录项不存在                        -> 查询类返回 False/[]/0，读写类抛 FileNotFoundError
   * 卷授权失效（MountGone）                 -> 卷适配器自己抛 PermissionError
   * 文件过大 / 底层 SAF 失败                -> ValueError / MountIOError 透传
+  * rename 跨卷                             -> PermissionError（不静默降级）
 """
 
 from . import mount as mount_mod
@@ -201,6 +202,28 @@ class VFS:
         self._guard_no_root(vpath)
         vol, rel = self._target(vpath, write=True)
         return vol.remove(rel)
+
+    def rename(self, src, dst) -> str:
+        """把 src 移动/改名到 dst，同卷内走后端原生移动（原子、保元数据）。
+
+        跨卷不做：SAF 的 moveDocument 只在单个授权树内有效，跨树无法原子
+        移动，静默降级成「读+写+删」既慢又会撞读取上限。跨卷请显式
+        read_bytes + write_bytes + remove。
+        """
+        self._guard_no_root(src)
+        self._guard_no_root(dst)
+        vol_src, rel_src = self._target(src, write=True)
+        vol_dst, rel_dst = self._target(dst, write=True)
+        if vol_src is None or vol_dst is None:
+            raise FileNotFoundError(src)
+        entry_src, _, _ = _parse(src)
+        entry_dst, _, _ = _parse(dst)
+        if entry_src != entry_dst:
+            raise PermissionError(
+                f"rename 不支持跨卷（/{entry_src} → /{entry_dst}）；"
+                "请用 read_bytes + write_bytes + remove"
+            )
+        return vol_src.rename(rel_src, rel_dst)
 
     # ---- 遍历 ----
 

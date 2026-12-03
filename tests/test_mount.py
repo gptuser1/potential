@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 sys.path.insert(0, str(SRC))
 
-from shell import ctx, loader, mount, mountio  # noqa: E402
+from shell import ctx, loader, mount, mountio, vfs  # noqa: E402
 from shell.mount import Missing, MountGone, Volume  # noqa: E402
 
 FAILS = []
@@ -85,6 +85,101 @@ try:
     check("只读卷拒绝写", False)
 except PermissionError:
     check("只读卷拒绝写", True)
+
+print("\n[3.5] rename：文件/目录移动、只读、根守卫、覆盖、FSLike")
+rn_root = Path(tempfile.mkdtemp(prefix="rn-"))
+rn_tree = rn_root / "home"
+(rn_tree / "a" / "b").mkdir(parents=True)
+(rn_tree / "a" / "b" / "deep.txt").write_text("deep")
+(rn_tree / "move.txt").write_text("content")
+(rn_tree / "target.txt").write_text("old")
+rn_io = mountio.LocalDirIO(rn_root)
+rv = Volume("home", str(rn_tree), rn_io, mode="rw")
+
+# 文件改名（同目录）
+rv.rename("move.txt", "moved.txt")
+eq("rename 文件改名", rv.read_text("moved.txt"), "content")
+check("rename 后旧路径不存在", not rv.exists("move.txt"))
+
+# 跨目录移动（含整棵目录）
+rv.rename("moved.txt", "a/b/moved.txt")
+eq("rename 跨目录移动", rv.read_text("a/b/moved.txt"), "content")
+rv.rename("a/b", "c")
+check("rename 整目录移动保留后代", rv.exists("c/deep.txt"))
+
+# 同名覆盖：文件覆盖文件
+rv.rename("c/deep.txt", "target.txt")
+eq("rename 覆盖目标内容", rv.read_text("target.txt"), "deep")
+
+# 同名 src==dst 幂等
+rv.rename("target.txt", "target.txt")
+eq("rename 自身幂等", rv.read_text("target.txt"), "deep")
+
+# 只读卷拒绝
+rr = Volume("home-ro", str(rn_tree), rn_io, mode="ro")
+try:
+    rr.rename("target.txt", "x.txt")
+    check("只读卷拒绝 rename", False)
+except PermissionError:
+    check("只读卷拒绝 rename", True)
+
+# 挂载根守卫
+for bad_src, bad_dst in (("", "x.txt"), ("target.txt", "")):
+    try:
+        rv.rename(bad_src, bad_dst)
+        check(f"rename 根守卫 {bad_src!r}->{bad_dst!r}", False, "没抛异常")
+    except PermissionError:
+        check(f"rename 根守卫 {bad_src!r}->{bad_dst!r}", True)
+
+# 源不存在
+try:
+    rv.rename("nope.txt", "y.txt")
+    check("rename 源不存在报错", False)
+except FileNotFoundError:
+    check("rename 源不存在报错", True)
+
+# Volume 仍满足 FSLike（契约已含 rename）
+check("Volume 满足 FSLike（含 rename）", isinstance(rv, mount.FSLike))
+
+# LocalDirIO.rename 直接调用也工作
+rn_io.rename(str(rn_tree), "target.txt", "final.txt")
+eq("LocalDirIO.rename 直达", rn_io.read_text(str(rn_tree), "final.txt"), "deep")
+
+# ---- VFS 层 ----
+vfs_root = Path(tempfile.mkdtemp(prefix="vfsrn-"))
+vhome = vfs_root / "home"
+vother = vfs_root / "other"
+for d in (vhome, vother):
+    (d / "src").mkdir(parents=True)
+(vhome / "f.txt").write_text("vf")
+(vhome / "src" / "n.txt").write_text("vn")
+(vfs_root / "mounts.json").write_text(json.dumps({"mounts": [
+    {"name": "home", "uri": str(vhome), "mode": "rw"},
+    {"name": "other", "uri": str(vother), "mode": "rw"},
+]}))
+vfs_mgr = mount.MountManager(vfs_root, io=mountio.LocalDirIO(vfs_root))
+vv = vfs.VFS(vfs_mgr)
+
+vv.rename("/home/f.txt", "/home/g.txt")
+eq("VFS rename 文件", vv.read_text("/home/g.txt"), "vf")
+vv.rename("/home/src", "/home/moved")
+check("VFS rename 目录", vv.exists("/home/moved/n.txt"))
+
+# 跨卷明确拒绝（不静默降级）
+try:
+    vv.rename("/home/g.txt", "/other/g.txt")
+    check("VFS 跨卷 rename 拒绝", False, "没抛异常")
+except PermissionError as e:
+    check("VFS 跨卷 rename 拒绝", "跨卷" in str(e), str(e))
+
+# 根与目录项守卫
+for bad_src, bad_dst in (("/", "/home/x.txt"), ("/home", "/home/x"),
+                         ("/home/g.txt", "/"), ("/home/g.txt", "/home")):
+    try:
+        vv.rename(bad_src, bad_dst)
+        check(f"VFS rename 根守卫 {bad_src}->{bad_dst}", False, "没抛异常")
+    except PermissionError:
+        check(f"VFS rename 根守卫 {bad_src}->{bad_dst}", True)
 
 print("\n[4] MountManager 注册 / 持久化 / 替身")
 res = mgr.add("photos", str(tree), "rw")
@@ -196,6 +291,18 @@ saf = mountio.SafBridgeIO(bridge=StubBridge)
 eq("SafBridgeIO.describe 转发 Kotlin",
    saf.describe("content://.../tree/primary%3ADownload"),
    "/storage/emulated/0/Download")
+
+class RenameStubBridge:
+    calls = []
+    @staticmethod
+    def rename(uri, src, dst):
+        RenameStubBridge.calls.append((uri, src, dst))
+        return dst
+saf2 = mountio.SafBridgeIO(bridge=RenameStubBridge)
+eq("SafBridgeIO.rename 转发 Kotlin",
+   saf2.rename("content://tree/home", "a.txt", "b.txt"), "b.txt")
+eq("SafBridgeIO.rename 参数透传", RenameStubBridge.calls[-1],
+   ("content://tree/home", "a.txt", "b.txt"))
 
 print("\n======== 结果 ========")
 print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")

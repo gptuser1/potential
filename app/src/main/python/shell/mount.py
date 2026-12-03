@@ -52,6 +52,7 @@ class FSLike(Protocol):
     def list(self, rel="") -> list: ...
     def mkdir(self, rel) -> str: ...
     def remove(self, rel) -> bool: ...
+    def rename(self, src, dst) -> str: ...
 
 
 class Volume:
@@ -172,6 +173,14 @@ class Volume:
         if not r:
             raise PermissionError("不能删除挂载根")
         return self._io.remove(self._uri, r)
+
+    def rename(self, src, dst) -> str:
+        a, b = self._resolve(src), self._resolve(dst)
+        self._guard_write(src)
+        self._guard_write(dst)
+        if not a or not b:
+            raise PermissionError("不能移动挂载根")
+        return self._io.rename(self._uri, a, b)
 
     def walk(self, rel=""):
         """轻量 Composite：目录和文件用同一个节点接口递归遍历。"""

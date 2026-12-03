@@ -103,6 +103,9 @@ class SafBridgeIO:
     def remove(self, uri, rel) -> bool:
         return bool(self._call(self._b().remove, uri, rel))
 
+    def rename(self, uri, src, dst) -> str:
+        return str(self._call(self._b().rename, uri, src, dst))
+
 
 class LocalDirIO:
     """沙箱/桌面策略：treeUri 直接当作本地目录。
@@ -224,6 +227,22 @@ class LocalDirIO:
             except FileNotFoundError:
                 return False
         return True
+
+    def rename(self, uri, src, dst) -> str:
+        a = self._target(uri, src)
+        b = self._target(uri, dst)
+        root = self._root(uri)
+        if a == root or b == root:
+            raise MountIOError("不能移动挂载根")
+        if not a.exists():
+            raise FileNotFoundError(src)
+        if a == b:
+            return str(b)
+        # os.rename 在目标已存在时：文件覆盖文件、空目录覆盖空目录；
+        # 目录非空会抛 OSError。让底层语义照旧透传，不在这一层做删除。
+        b.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(a, b)
+        return str(b)
 
 
 def _loads_list(raw) -> list:

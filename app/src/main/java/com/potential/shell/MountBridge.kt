@@ -60,15 +60,22 @@ object MountBridge {
         return node
     }
 
-    /** 走到父目录，最后一段作为文件名交给调用方创建/打开。 */
-    private fun parentOf(uri: String, rel: String?): Pair<DocumentFile, String> {
+    /** 走到父目录，最后一段作为文件名交给调用方创建/打开。会补建中间目录。 */
+    private fun parentOf(uri: String, rel: String?, create: Boolean = true): Pair<DocumentFile, String> {
         val parts = segments(rel)
         if (parts.isEmpty()) throw IllegalArgumentException("路径为空")
         var dir = DocumentFile.fromTreeUri(ctx(), Uri.parse(uri))
             ?: throw IllegalArgumentException("不是有效的目录授权 URI：$uri")
         for (seg in parts.dropLast(1)) {
-            dir = dir.findFile(seg) ?: dir.createDirectory(seg)
-                ?: throw IllegalStateException("无法创建目录：$seg")
+            val next = dir.findFile(seg)
+            if (next != null) {
+                dir = next
+            } else if (create) {
+                dir = dir.createDirectory(seg)
+                    ?: throw IllegalStateException("无法创建目录：$seg")
+            } else {
+                throw java.io.FileNotFoundException("父目录不存在：$seg")
+            }
         }
         return dir to parts.last()
     }
@@ -165,6 +172,65 @@ object MountBridge {
         val node = find(uri, rel) ?: return false
         if (rel.isNullOrBlank()) throw SecurityException("不能删除挂载根")
         return node.delete()
+    }
+
+    /**
+     * 同卷内移动/改名。同父目录走 renameDocument（只改名），跨父目录走
+     * moveDocument（原生移动 + 保元数据），都比「读+写+删」快且不撞读取上限。
+     *
+     * 目标已存在时先删（对齐 os.rename 的文件覆盖语义）；源与目标同一文档
+     * 时直接返回；禁止把目录移动进它自己（dst 在 src 之下）。
+     */
+    @JvmStatic
+    fun rename(uri: String, srcRel: String?, dstRel: String?): String {
+        if (srcRel.isNullOrBlank() || dstRel.isNullOrBlank()) {
+            throw SecurityException("不能移动挂载根")
+        }
+        val srcParts = segments(srcRel)
+        val dstParts = segments(dstRel)
+        if (srcParts.isEmpty() || dstParts.isEmpty()) {
+            throw SecurityException("不能移动挂载根")
+        }
+        // 不能把目录移动进它自己：dst 以 src 的路径为前缀
+        if (dstParts.size > srcParts.size && dstParts.take(srcParts.size) == srcParts) {
+            throw SecurityException("不能把目录移动进它自己：$srcRel → $dstRel")
+        }
+
+        val source = find(uri, srcRel) ?: throw java.io.FileNotFoundException(srcRel)
+        val (dstDir, dstName) = parentOf(uri, dstRel, create = false)
+        if (source.uri == dstDir.uri && source.name == dstName) return dstName
+
+        val cr = ctx().contentResolver
+        val sourceId = DocumentsContract.getDocumentId(source.uri)
+        val sourceParentId = DocumentsContract.getParentDocumentId(cr, sourceId)
+            ?: throw IllegalStateException("无法取得源父目录：$srcRel")
+        val targetParentId = DocumentsContract.getDocumentId(dstDir.uri)
+
+        // 目标已存在：先删，对齐覆盖语义（源自身除外）
+        dstDir.findFile(dstName)?.let { existing ->
+            if (existing.uri != source.uri && !existing.delete()) {
+                throw IllegalStateException("无法覆盖目标：$dstName")
+            }
+        }
+
+        val moved: Uri = if (sourceParentId == targetParentId) {
+            DocumentsContract.renameDocument(cr, source.uri, dstName)
+                ?: throw IllegalStateException("无法重命名：$dstName")
+        } else {
+            val sourceParentUri = DocumentsContract.buildDocumentUri(
+                source.uri.authority, sourceParentId
+            )
+            val relocated = DocumentsContract.moveDocument(
+                cr, source.uri, sourceParentUri, dstDir.uri
+            ) ?: throw IllegalStateException("无法移动：$srcRel")
+            if (source.name != dstName) {
+                DocumentsContract.renameDocument(cr, relocated, dstName) ?: relocated
+            } else {
+                relocated
+            }
+        }
+        Log.d(TAG, "rename ok: $srcRel -> $dstRel (${moved.lastPathSegment})")
+        return dstName
     }
 
     // ---------------------------------------------------------------- 查询
