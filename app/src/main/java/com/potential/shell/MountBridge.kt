@@ -201,10 +201,8 @@ object MountBridge {
         if (source.uri == dstDir.uri && source.name == dstName) return dstName
 
         val cr = ctx().contentResolver
-        val sourceId = DocumentsContract.getDocumentId(source.uri)
-        val sourceParentId = DocumentsContract.getParentDocumentId(cr, sourceId)
-            ?: throw IllegalStateException("无法取得源父目录：$srcRel")
-        val targetParentId = DocumentsContract.getDocumentId(dstDir.uri)
+        // 同父判定用路径段比较，不依赖两个 Uri 的表示是否完全一致。
+        val sameParent = srcParts.dropLast(1) == dstParts.dropLast(1)
 
         // 目标已存在：先删，对齐覆盖语义（源自身除外）
         dstDir.findFile(dstName)?.let { existing ->
@@ -213,13 +211,12 @@ object MountBridge {
             }
         }
 
-        val moved: Uri = if (sourceParentId == targetParentId) {
+        val moved: Uri = if (sameParent) {
             DocumentsContract.renameDocument(cr, source.uri, dstName)
                 ?: throw IllegalStateException("无法重命名：$dstName")
         } else {
-            val sourceParentUri = DocumentsContract.buildDocumentUri(
-                source.uri.authority, sourceParentId
-            )
+            val sourceParentUri = source.parentFile?.uri
+                ?: throw IllegalStateException("无法取得源父目录：$srcRel")
             val relocated = DocumentsContract.moveDocument(
                 cr, source.uri, sourceParentUri, dstDir.uri
             ) ?: throw IllegalStateException("无法移动：$srcRel")
