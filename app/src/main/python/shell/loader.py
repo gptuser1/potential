@@ -260,7 +260,7 @@ class Kernel:
             # 也不能因为一次页面访问就被惰性拉起来。
             if settings.ready() and not settings.is_ext_enabled(ext_id):
                 return ext
-            if ext.state in (STATE_RUNNING, STATE_INVALID, STATE_LOADING):
+            if ext.state in (STATE_RUNNING, STATE_INVALID, STATE_LOADING, STATE_ERROR):
                 return ext
             if ext.manifest is None:
                 return ext
@@ -316,7 +316,24 @@ class Kernel:
                 )
             except (Exception, SystemExit) as e:
                 tb = traceback.format_exc()
+                # setup 可能半途失败：端口已 bind、线程已起，但后续抛异常。
+                # 必须像 unload 一样给扩展一次收尾机会，否则残留的 socket/线程
+                # 会占着资源；叠加 STATE_ERROR 曾被 load 守卫放行，下次加载会
+                # 撞 EADDRINUSE，把真正的错误（如权限缺失）盖住。
+                if ext.ctx is not None and ext.module is not None:
+                    teardown = getattr(ext.module, "teardown", None)
+                    if callable(teardown):
+                        try:
+                            teardown(ext.ctx)
+                        except Exception:
+                            ext.log.warn("teardown 抛出异常\n" + traceback.format_exc())
                 self._rollback(ext)
+                if ext.ctx is not None:
+                    ext.ctx.close()
+                # teardown 已收尾过，清掉引用避免下次 reload 时 unload 再调一次。
+                self._purge_modules(ext.id)
+                ext.ctx = None
+                ext.module = None
                 ext.state = STATE_ERROR
                 ext.error = f"{type(e).__name__}: {e}"
                 ext.error_detail = tb
