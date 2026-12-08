@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Potential</title>
+<style>__CSS__</style>
+__THEMES__
+<script src="/shell/nav.js"></script><script src="/shell/gestures.js"></script>
+</head><body>
+<header>
+  <div class="title">
+    <h1>Potential</h1><span class="ver">v__VERSION__</span>
+    <button class="more" onclick="openMain()">⋯</button>
+  </div>
+  <div class="sub" id="sub"></div>
+</header>
+<main class="desk" id="desk"></main>
+<section class="desk cwrap" id="cards"></section>
+
+<div class="edbar">
+  <span>拖动图标调整顺序，点左上角 × 移除</span>
+  <button class="primary" onclick="toggleEdit(false)">完成</button>
+</div>
+
+<div class="sheet" id="menu" onclick="if(event.target===this)closeMenu()">
+  <div class="panel">
+    <div class="ph">
+      <b id="menuTitle">菜单</b>
+      <button class="ghost" onclick="closeMenu()">关闭</button>
+    </div>
+    <div class="mlist" id="menuBody"></div>
+  </div>
+</div>
+
+<div class="sheet" id="log" onclick="if(event.target===this)closeLog()">
+  <div class="panel">
+    <div class="ph">
+      <b id="logTitle">日志</b>
+      <button class="ghost" onclick="copyLogs()">复制</button>
+      <button class="ghost" onclick="closeLog()">关闭</button>
+    </div>
+    <pre id="logBody"></pre>
+  </div>
+</div>
+
+<div class="sheet" id="manage" onclick="if(event.target===this)closeManage()">
+  <div class="panel">
+    <div class="ph">
+      <b id="mgTitle">设置</b>
+      <button class="ghost" onclick="manageLoad(this)">刷新</button>
+      <button class="ghost" onclick="closeManage()">关闭</button>
+    </div>
+    <div class="sbody" id="manageBody"></div>
+  </div>
+</div>
+
+<div class="sheet" id="wizard" onclick="if(event.target===this)closeWizard()">
+  <div class="panel" style="height:88vh">
+    <div class="ph">
+      <b>创建扩展</b>
+      <span class="wstep" id="wzStep"></span>
+      <button class="ghost" onclick="closeWizard()">关闭</button>
+    </div>
+    <div class="wzbar"><i id="wzBar" style="width:25%"></i></div>
+    <div class="sbody" id="wzBody"></div>
+    <div class="wzfoot">
+      <button class="ghost" id="wzBack" onclick="wzPrev()">上一步</button>
+      <span class="grow"></span>
+      <button class="ghost" id="wzNext" onclick="wzNext(this)">下一步</button>
+      <button class="primary" id="wzCreate" onclick="wzCreate(this)"
+        style="display:none">创建</button>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="repo" onclick="if(event.target===this)closeRepo()">
+  <div class="panel" style="height:88vh">
+    <div class="ph">
+      <b>扩展仓库</b>
+      <button class="ghost" onclick="closeRepo()">关闭</button>
+    </div>
+    <div class="sbody" id="repoBody"></div>
+  </div>
+</div>
+
+<div class="sheet" id="editor" onclick="if(event.target===this)closeEditor()">
+  <div class="panel" style="height:88vh">
+    <div class="ph">
+      <b id="edTitle">编辑</b>
+      <button class="ghost" onclick="edSave(this)">保存</button>
+      <button class="ghost" onclick="closeEditor()">关闭</button>
+    </div>
+    <div class="edwrap">
+      <div class="edtabs" id="edTabs"></div>
+      <textarea class="editor" id="edText" spellcheck="false"
+        autocapitalize="off" autocomplete="off"></textarea>
+      <div class="edfoot"><span class="msg" id="edMsg"></span></div>
+      <div class="sbody" style="flex:0 0 auto;padding-top:0">
+        <div class="sh"><span>历史备份</span><em>点两下回滚</em></div>
+        <div class="sacts" id="edBackups"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script>__JS__</script>
+</body></html>

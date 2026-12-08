@@ -19,6 +19,8 @@ import threading
 import types
 import time
 import traceback
+from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from . import manifest as mf
@@ -109,6 +111,69 @@ class Extension:
         return f"<Ext {self.id} {self.state}>"
 
 
+class _RWLock:
+    """读优先的读写锁：加载共享，扫描/卸载/重载独占。
+
+    多个扩展的 import/setup 拿读锁并行跑；扫描或卸载拿写锁，等在途加载
+    结束。写者重入、以及写者内部再触发加载（reload）都按线程 id 放行，
+    否则 reload() 会自己把自己锁死。
+    """
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._readers = 0
+        self._writer = False
+        self._owner = None
+        self._depth = 0
+        self._waiting = 0
+
+    @contextmanager
+    def read(self):
+        me = threading.get_ident()
+        reentrant = False
+        with self._cond:
+            if self._writer and self._owner == me:
+                # 写者内部再触发 load（reload）：已经独占，直接放行；
+                # 不能在这里 yield，否则整个加载过程都攥着 Condition。
+                reentrant = True
+            else:
+                while self._writer or self._waiting:
+                    self._cond.wait()
+                self._readers += 1
+        try:
+            yield
+        finally:
+            if not reentrant:
+                with self._cond:
+                    self._readers -= 1
+                    if self._readers == 0:
+                        self._cond.notify_all()
+
+    @contextmanager
+    def write(self):
+        me = threading.get_ident()
+        with self._cond:
+            if self._writer and self._owner == me:
+                self._depth += 1
+            else:
+                self._waiting += 1
+                while self._writer or self._readers:
+                    self._cond.wait()
+                self._waiting -= 1
+                self._writer = True
+                self._owner = me
+                self._depth = 1
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._depth -= 1
+                if self._depth == 0:
+                    self._writer = False
+                    self._owner = None
+                    self._cond.notify_all()
+
+
 class Kernel:
 
     def __init__(self, plugins_dir, data_dir):
@@ -123,6 +188,9 @@ class Kernel:
         self.exts = {}
         self.order = []
         self._lock = threading.RLock()
+        self._rw = _RWLock()
+        self._path_lock = threading.Lock()
+        self._state_file_lock = threading.Lock()
         self._path_ready = False
         self._running = set()
 
@@ -153,12 +221,13 @@ class Kernel:
     # ---- 路径 ----
 
     def _ensure_path(self):
-        if self._path_ready:
-            return
-        p = str(self.plugins_dir)
-        if p not in sys.path:
-            sys.path.append(p)
-        self._path_ready = True
+        with self._path_lock:
+            if self._path_ready:
+                return
+            p = str(self.plugins_dir)
+            if p not in sys.path:
+                sys.path.append(p)
+            self._path_ready = True
 
     def _log_for(self, ext_id: str) -> ExtLog:
         return ExtLog(self.logs_dir / f"{ext_id}.log", ext_id)
@@ -182,6 +251,11 @@ class Kernel:
     # ---- 扫描 ----
 
     def scan(self) -> list:
+        # 扫描会改 self.exts 并卸载失效扩展，必须等在途加载结束。
+        with self._rw.write():
+            return self._scan()
+
+    def _scan(self) -> list:
         """重扫 plugins/。只做静态校验，不 import。"""
         with self._lock:
             try:
@@ -252,44 +326,47 @@ class Kernel:
     # ---- 加载 ----
 
     def load(self, ext_id: str):
-        with self._lock:
-            ext = self.exts.get(ext_id)
-            if ext is None:
-                return None
-            # 禁用是持久状态：被禁用的扩展不 import、不跑 setup，
-            # 也不能因为一次页面访问就被惰性拉起来。
-            if settings.ready() and not settings.is_ext_enabled(ext_id):
-                return ext
-            if ext.state in (STATE_RUNNING, STATE_INVALID, STATE_LOADING, STATE_ERROR):
-                return ext
-            if ext.manifest is None:
-                return ext
+        # 读锁只挡「扫描 / 卸载 / 重载」，不挡其它扩展的加载：启动恢复时
+        # 多个扩展的 import 与 setup 可以并行。全局 _lock 只保护状态切换。
+        with self._rw.read():
+            with self._lock:
+                ext = self.exts.get(ext_id)
+                if ext is None:
+                    return None
+                # 禁用是持久状态：被禁用的扩展不 import、不跑 setup，
+                # 也不能因为一次页面访问就被惰性拉起来。
+                if settings.ready() and not settings.is_ext_enabled(ext_id):
+                    return ext
+                if ext.state in (STATE_RUNNING, STATE_INVALID, STATE_LOADING, STATE_ERROR):
+                    return ext
+                if ext.manifest is None:
+                    return ext
 
-            # 运行时库依赖门控：声明的库未装齐则不 import、不跑 setup。
-            # 这是最后一道防线，防止绕过设置页直接调 /load 或页面访问触发惰性加载。
-            from . import pkgmgr
-            dep = pkgmgr.check_deps(ext.manifest.get("deps", []))
-            if not dep["ok"]:
-                ext.state = STATE_ERROR
-                ext.error = "缺少运行时库：" + "、".join(
-                    dep["missing"] + dep["unknown"]
-                )
-                ext.error_detail = "请在 设置 → 运行时包 安装后重试"
+                # 运行时库依赖门控：声明的库未装齐则不 import、不跑 setup。
+                # 这是最后一道防线，防止绕过设置页直接调 /load 或页面访问触发惰性加载。
+                from . import pkgmgr
+                dep = pkgmgr.check_deps(ext.manifest.get("deps", []))
+                if not dep["ok"]:
+                    ext.state = STATE_ERROR
+                    ext.error = "缺少运行时库：" + "、".join(
+                        dep["missing"] + dep["unknown"]
+                    )
+                    ext.error_detail = "请在 设置 → 运行时包 安装后重试"
+                    ext.deps_state = dep
+                    return ext
                 ext.deps_state = dep
-                return ext
-            ext.deps_state = dep
 
-            self._ensure_path()
-            self.load_count += 1
-            ext.state = STATE_LOADING
-            ext.error = None
-            ext.error_detail = None
-            t0 = time.perf_counter()
+                self._ensure_path()
+                self.load_count += 1
+                ext.state = STATE_LOADING
+                ext.error = None
+                ext.error_detail = None
+                t0 = time.perf_counter()
 
-            mod_name = f"{ext.id}.{ext.manifest['entry']}"
+                mod_name = f"{ext.id}.{ext.manifest['entry']}"
 
-            self._purge_modules(ext.id)
-            self._purge_pycache(ext.path)
+                self._purge_modules(ext.id)
+                self._purge_pycache(ext.path)
 
             try:
                 self._ensure_package(ext)
@@ -307,10 +384,11 @@ class Kernel:
 
                 setup(ext.ctx)
 
-                ext.state = STATE_RUNNING
-                ext.loaded_at = time.time()
-                self._running.add(ext.id)
-                self._save_state()
+                with self._lock:
+                    ext.state = STATE_RUNNING
+                    ext.loaded_at = time.time()
+                    self._running.add(ext.id)
+                    self._save_state()
                 ext.log.info(
                     f"已加载 {ext.manifest['version']} · 注册 {ext.registry.count()} 项"
                 )
@@ -334,10 +412,12 @@ class Kernel:
                 self._purge_modules(ext.id)
                 ext.ctx = None
                 ext.module = None
-                ext.state = STATE_ERROR
-                ext.error = f"{type(e).__name__}: {e}"
-                ext.error_detail = tb
-                self.error_count += 1
+                with self._lock:
+                    ext.state = STATE_ERROR
+                    ext.error = f"{type(e).__name__}: {e}"
+                    ext.error_detail = tb
+                    self.error_count += 1
+                    self._save_state()
                 ext.log.error(f"加载失败 {ext.error}\n{tb}")
             finally:
                 ext.load_ms = round((time.perf_counter() - t0) * 1000, 1)
@@ -356,6 +436,11 @@ class Kernel:
         return ext
 
     def stop_ext(self, ext_id: str, reason: str = "", detail: str = "") -> bool:
+        # 停扩展属于破坏性操作：等正在加载的 setup 结束后再动。
+        with self._rw.write():
+            return self._stop_ext(ext_id, reason, detail)
+
+    def _stop_ext(self, ext_id: str, reason: str = "", detail: str = "") -> bool:
         """把正在运行的扩展停掉并标记 stopped。看门狗超时与手动停止共用。
 
         与 unload 的区别只有一个：状态。unload 回到 idle（下次访问惰性加载），
@@ -379,8 +464,9 @@ class Kernel:
     # ---- 卸载 ----
 
     def unload(self, ext_id: str) -> int:
-        with self._lock:
-            return self._unload_locked(ext_id)
+        with self._rw.write():
+            with self._lock:
+                return self._unload_locked(ext_id)
 
     def _unload_locked(self, ext_id: str) -> int:
         ext = self.exts.get(ext_id)
@@ -420,7 +506,8 @@ class Kernel:
         return n
 
     def reload(self, ext_id: str):
-        with self._lock:
+        # 写锁重入，内部 unload/load 不会再等自己。
+        with self._rw.write():
             self.unload(ext_id)
             return self.load(ext_id)
 
@@ -476,22 +563,26 @@ class Kernel:
     # 重新 load 就自然重建。这样代码里删掉的任务不会在表里复活。
 
     def _save_state(self):
-        try:
-            tmp = self.state_path.with_name("state.json.tmp")
-            payload = json.dumps(
-                {"lastRunning": sorted(self._running), "at": int(time.time())},
-                ensure_ascii=False,
-            )
-            tmp.write_text(payload, encoding="utf-8")
-            os.replace(tmp, self.state_path)
-        except OSError:
-            pass
+        # 并行恢复时多个 load 会同时收尾，共用同一个 tmp 名会互相踩。
+        with self._state_file_lock:
+            try:
+                tmp = self.state_path.with_name("state.json.tmp")
+                payload = json.dumps(
+                    {"lastRunning": sorted(self._running), "at": int(time.time())},
+                    ensure_ascii=False,
+                )
+                tmp.write_text(payload, encoding="utf-8")
+                os.replace(tmp, self.state_path)
+            except OSError:
+                pass
 
     def restore(self) -> int:
         """重启后把上次在跑的扩展重新加载，定时任务随之恢复。
 
-        失败的跳过——启动阶段一个坏扩展不能把整个内核卡住。
-        全局禁用或单个禁用时不恢复：用户关掉的东西不该被一次重启打开。
+        setup 里的 import 与网络/文件准备是 I/O 密集型，用有界线程池并行
+        恢复；内核的读锁允许不同扩展同时加载。失败的跳过——启动阶段一个
+        坏扩展不能把整个内核卡住。全局禁用或单个禁用时不恢复：用户关掉
+        的东西不该被一次重启打开。
         """
         if settings.ready() and not settings.enabled():
             return 0
@@ -501,18 +592,28 @@ class Kernel:
             return 0
 
         ids = [i for i in (data.get("lastRunning") or []) if isinstance(i, str)]
-        n = 0
+        todo = []
         for ext_id in ids:
             ext = self.exts.get(ext_id)
             if ext is None or ext.state != STATE_IDLE:
                 continue
             if settings.ready() and not settings.is_ext_enabled(ext_id):
                 continue
-            try:
-                self.load(ext_id)
-                n += 1
-            except Exception:
-                continue
+            todo.append(ext_id)
+        if not todo:
+            return 0
+
+        n = 0
+        with ThreadPoolExecutor(
+            max_workers=min(4, len(todo)), thread_name_prefix="restore"
+        ) as pool:
+            futures = [pool.submit(self.load, ext_id) for ext_id in todo]
+            for fut in as_completed(futures):
+                try:
+                    if fut.result() is not None:
+                        n += 1
+                except Exception:
+                    continue
         return n
 
     # ---- 查询 ----

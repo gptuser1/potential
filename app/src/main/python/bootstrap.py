@@ -132,7 +132,7 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         # _restore 之前做，让扩展 setup 里就能 import 已安装的包。
         pkgmgr.init(data_dir or ".", log=klog)
         _mount_runtime_site(klog)
-        sched.init(klog)
+        sched.init(klog, Path(data_dir or ".") / "tasks.json")
         ports.init(klog)
         # 设置要先于看门狗：用户可配置的调用时限在 settings.json 里。
         # 看门狗仍要在扩展恢复之前就绪：restore 里慢 setup 之后的调用

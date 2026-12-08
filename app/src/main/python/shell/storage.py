@@ -55,6 +55,51 @@ def _size(path) -> int:
     return total
 
 
+def _tree_sizes(root) -> dict:
+    """一次遍历返回 {相对路径: 子树字节数}，根目录的键是空串。
+
+    以前每个分类各 walk 一次，几乎把 filesDir 和外部根反复扫了十几遍；
+    文件一多，设置页的「统计中…」就会停很久。这里自底向上累加一次，
+    后面所有目录大小都从这份表里查。
+    """
+    root = Path(root)
+    out = {}
+    try:
+        if not root.is_dir():
+            return out
+    except OSError:
+        return out
+
+    for dirpath, dirnames, filenames in os.walk(
+        root, topdown=False, followlinks=False
+    ):
+        rel = os.path.relpath(dirpath, str(root))
+        rel = "" if rel == "." else rel.replace(os.sep, "/")
+        total = 0
+        for name in filenames:
+            try:
+                total += os.stat(
+                    os.path.join(dirpath, name), follow_symlinks=False
+                ).st_size
+            except OSError:
+                continue
+        for name in dirnames:
+            key = f"{rel}/{name}" if rel else name
+            total += out.get(key, 0)
+        out[rel] = total
+    return out
+
+
+def _lookup(sizes: dict, base, path) -> int:
+    try:
+        rel = os.path.relpath(str(path), str(base))
+    except ValueError:
+        return 0
+    if rel == ".":
+        return sizes.get("", 0)
+    return sizes.get(rel.replace(os.sep, "/"), 0)
+
+
 def _db_size(data_dir: Path) -> int:
     # WAL 模式下真正占盘的是三个文件，只看 .sqlite3 会少算一半
     return sum(_size(str(data_dir / ("data.sqlite3" + s))) for s in ("", "-wal", "-shm"))
@@ -73,28 +118,57 @@ def _rm(path) -> int:
     return n
 
 
-def ext_usage(kernel, ext) -> dict:
+def ext_usage(kernel, ext, dir_size=None) -> dict:
     data_dir = Path(ext.data_dir)
-    cache = _size(data_dir / "cache")
-    raw = _size(data_dir)
+    size = dir_size or _size
+    cache = size(data_dir / "cache")
+    raw = size(data_dir)
+    code = size(ext.path)
+    log = _size(Path(kernel.logs_dir) / f"{ext.id}.log")
     manifest = ext.manifest or {}
 
     return {
         "id": ext.id,
         "name": manifest.get("name", ext.id),
         "state": ext.state,
-        "code": _size(ext.path),
+        "code": code,
         "data": max(0, raw - cache),
         "cache": cache,
         "kv": _size(data_dir / "kv.json"),
         "db": _db_size(data_dir),
-        "files": _size(data_dir / "files"),
-        "log": _size(Path(kernel.logs_dir) / f"{ext.id}.log"),
-        "total": _size(ext.path) + raw + _size(Path(kernel.logs_dir) / f"{ext.id}.log"),
+        "files": size(data_dir / "files"),
+        "log": log,
+        "total": code + raw + log,
     }
 
 
 def overview(kernel) -> dict:
+    data_dir = Path(kernel.data_dir)
+    app_root = data_dir.parent
+    plugins_dir = Path(kernel.plugins_dir)
+    external_root = plugins_dir.parent
+
+    def _inside(child, parent) -> bool:
+        try:
+            Path(child).resolve().relative_to(Path(parent).resolve())
+            return True
+        except (OSError, ValueError):
+            return False
+
+    # filesDir 与（可能独立的）外部根各扫一次，后续所有目录大小都查表。
+    app_sizes = _tree_sizes(app_root)
+    external_sizes = (
+        app_sizes if _inside(external_root, app_root) else _tree_sizes(external_root)
+    )
+
+    def dir_size(path):
+        p = Path(path)
+        if _inside(p, app_root):
+            return _lookup(app_sizes, app_root, p)
+        if _inside(p, external_root):
+            return _lookup(external_sizes, external_root, p)
+        return _size(p)
+
     exts = []
     known = set()
     for ext_id in kernel.order:
@@ -102,7 +176,7 @@ def overview(kernel) -> dict:
         if ext is None:
             continue
         known.add(ext_id)
-        exts.append(ext_usage(kernel, ext))
+        exts.append(ext_usage(kernel, ext, dir_size))
 
     # extdata 里有、plugins 里没有的目录：删扩展时选了「保留数据」留下的
     orphans = []
@@ -111,8 +185,8 @@ def overview(kernel) -> dict:
             if d.is_dir() and d.name not in known and not d.name.startswith("."):
                 orphans.append({
                     "id": d.name,
-                    "bytes": _size(d),
-                    "cache": _size(d / "cache"),
+                    "bytes": dir_size(d),
+                    "cache": dir_size(d / "cache"),
                 })
     except OSError:
         pass
@@ -137,31 +211,19 @@ def overview(kernel) -> dict:
     except OSError:
         pass
 
-    data_dir = Path(kernel.data_dir)
-    app_root = data_dir.parent
-    plugins_dir = Path(kernel.plugins_dir)
-    external_root = plugins_dir.parent
-
-    def _inside(child, parent) -> bool:
-        try:
-            Path(child).resolve().relative_to(Path(parent).resolve())
-            return True
-        except (OSError, ValueError):
-            return False
-
-    plugins_total = _size(plugins_dir)
+    plugins_total = dir_size(plugins_dir)
     # 沙箱里 plugins 与 files 常常同在一个临时根下；不能把 plugins 再算进
     # app_root 的「其它数据」，否则会重复统计。
     if _inside(external_root, app_root):
         external_total = plugins_total
-        app_root_total = max(0, _size(app_root) - plugins_total)
+        app_root_total = max(0, app_sizes.get("", 0) - plugins_total)
     else:
-        external_total = _size(external_root)
-        app_root_total = _size(app_root)
+        external_total = external_sizes.get("", 0)
+        app_root_total = app_sizes.get("", 0)
     external_other = max(0, external_total - plugins_total)
     code_total = max(0, plugins_total - backup_bytes)
 
-    tmp_bytes = _size(getattr(kernel, "tmp_dir", data_dir / "tmp"))
+    tmp_bytes = dir_size(getattr(kernel, "tmp_dir", data_dir / "tmp"))
     kernel_log = _size(Path(kernel.logs_dir) / "_kernel.log")
     # Store 是跨扩展共用的，不属于任何单个扩展；但也确实占了盘
     store_bytes = sum(
@@ -170,33 +232,33 @@ def overview(kernel) -> dict:
     # WebView 的缓存不在 filesDir 里，而在它的父目录：/data/data/<pkg>/app_webview。
     # 清理由 Kotlin 侧的 WebStorage / CookieManager / 目录删除完成，这里只统计。
     webview_dir = app_root / "app_webview"
-    webview_bytes = _size(webview_dir)
+    webview_bytes = dir_size(webview_dir)
     cache_dir = app_root / "cache"
-    cache_bytes = _size(cache_dir)
+    cache_bytes = dir_size(cache_dir)
 
-    extdata_total = _size(kernel.extdata)
+    extdata_total = dir_size(kernel.extdata)
     ext_cache = 0
     try:
         for d in Path(kernel.extdata).iterdir():
             if d.is_dir():
-                ext_cache += _size(d / "cache")
+                ext_cache += dir_size(d / "cache")
     except OSError:
         pass
     ext_cache = min(extdata_total, ext_cache)
     ext_data = max(0, extdata_total - ext_cache)
 
-    logs_total = _size(kernel.logs_dir)
-    data_dir_total = _size(data_dir)
+    logs_total = dir_size(kernel.logs_dir)
+    data_dir_total = dir_size(data_dir)
     # Chaquopy 会把 stdlib / 字节码/ AssetFinder 落到 filesDir/chaquopy，
     # 这部分不在 APK 里，但 Android 应用信息会算进「数据」。
-    chaquopy_bytes = _size(data_dir / "chaquopy")
+    chaquopy_bytes = dir_size(data_dir / "chaquopy")
 
     try:
         from . import pkgmgr
         runtime = pkgmgr.usage()
     except Exception:
         runtime = {}
-    pkg_total = int(runtime.get("total") or _size(data_dir / "pkg"))
+    pkg_total = int(runtime.get("total") or dir_size(data_dir / "pkg"))
     pkg_site = int(runtime.get("site", 0)) + int(runtime.get("sitePrev", 0))
     pkg_cache = (
         int(runtime.get("wheels", 0))
