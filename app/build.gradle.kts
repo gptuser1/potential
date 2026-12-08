@@ -12,8 +12,9 @@ android {
         applicationId = "com.potential.shell"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.8.0"
+        // CI (foxbuild) injects the version via env; keep literal defaults for local builds.
+        versionCode = (System.getenv("VERSION_CODE") ?: "13").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "0.8.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

@@ -1,4 +1,4 @@
-name: Build APK
+name: foxbuild
 
 # 触发方式：
 #   - 手动：Actions → Build APK → Run workflow（可填 tag，留空则更新 ci-latest）
@@ -23,7 +23,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: apk-${{ github.ref }}
+  group: foxbuild-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,6 +35,28 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # versionCode = 0x000000ff + run_number (256起，单调不倒退)
+      # versionName = git describe + -ci.<build>，无 tag 时用短 hash 兜底
+      - name: Derive version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          RUN_NUMBER="${RUN_NUMBER:-1}"
+          VERSION_CODE=$(( 0x000000ff + RUN_NUMBER ))
+          DESC="$(git describe --tags --always --long --abbrev=8 2>/dev/null || echo "nogit")"
+          VERSION_NAME="${DESC}-ci.${RUN_NUMBER}"
+          echo "VERSION_CODE=$VERSION_CODE"
+          echo "VERSION_NAME=$VERSION_NAME"
+          if [[ -n "${GITHUB_ENV:-}" ]]; then
+            {
+              echo "VERSION_CODE=$VERSION_CODE"
+              echo "VERSION_NAME=$VERSION_NAME"
+            } >> "$GITHUB_ENV"
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -103,6 +125,9 @@ jobs:
           python tests/test_pkgmgr.py
 
       - name: Build debug APK
+        env:
+          VERSION_CODE: ${{ env.VERSION_CODE }}
+          VERSION_NAME: ${{ env.VERSION_NAME }}
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       # 签名一旦漂移，手机上就会因为 signature mismatch 装不上。
@@ -120,76 +145,71 @@ jobs:
 
       - name: Collect artifact
         id: meta
+        env:
+          VERSION_NAME: ${{ env.VERSION_NAME }}
+          VERSION_CODE: ${{ env.VERSION_CODE }}
         run: |
           set -euo pipefail
-          VERSION=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
-          CODE=$(sed -n 's/.*versionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -1)
-          APK="potential-${VERSION}-${CODE}-debug.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
-          sha256sum "$APK" > "$APK.sha256"
+          NAME="potential-arm64-v8a-ci-latest.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$NAME"
+          sha256sum "$NAME" > "$NAME.sha256"
           {
-            echo "version=$VERSION"
-            echo "code=$CODE"
-            echo "apk=$APK"
+            echo "version=$VERSION_NAME"
+            echo "code=$VERSION_CODE"
+            echo "name=$NAME"
           } >> "$GITHUB_OUTPUT"
-          ls -lh "$APK"
-          cat "$APK.sha256"
+          ls -lh "$NAME"
+          cat "$NAME.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
-          name: potential-${{ steps.meta.outputs.version }}-${{ github.run_number }}
+          name: potential-arm64-v8a-ci-latest
           path: |
-            ${{ steps.meta.outputs.apk }}
-            ${{ steps.meta.outputs.apk }}.sha256
+            ${{ steps.meta.outputs.name }}
+            ${{ steps.meta.outputs.name }}.sha256
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish to GitHub Release
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
+          NAME: ${{ steps.meta.outputs.name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CODE: ${{ steps.meta.outputs.code }}
         run: |
           set -euo pipefail
 
-          VERSION="${{ steps.meta.outputs.version }}"
-          CODE="${{ steps.meta.outputs.code }}"
-          APK="${{ steps.meta.outputs.apk }}"
-
-          if [ -n "${INPUT_TAG:-}" ]; then
+          if [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
-            ASSET="potential-${VERSION}-${CODE}-debug.apk"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             TAG="$GITHUB_REF_NAME"
-            ASSET="potential-${VERSION}-${CODE}-debug.apk"
           else
             TAG="ci-latest"
-            ASSET="potential-debug.apk"
           fi
 
-          cp "$APK" "$ASSET"
-          sha256sum "$ASSET" > "$ASSET.sha256"
+          if [ "$TAG" = "ci-latest" ]; then
+            PRERELEASE="--prerelease"
+          else
+            PRERELEASE=""
+          fi
 
-          cat > release-notes.md <<EOF
-          Automated debug build from GitHub Actions.
+          NOTES=$(cat <<EOF
+          Potential foxbuild.
 
           - Version: ${VERSION} (versionCode ${CODE})
           - Commit: ${GITHUB_SHA}
           - Tests: sandbox suites test_b35 / test_b4 / test_b5 / test_b6 / test_b7 / test_repo / test_theme / test_mount / test_pkgmgr passed
           - Signature: shared debug keystore, installable over previous builds
-          - SHA-256: \`$(cut -d' ' -f1 "$ASSET.sha256")\`
-
-          Download the APK below, then run \`adb install -r ${ASSET}\`.
+          - Verify with the accompanying .sha256 file
           EOF
+          )
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
-            gh release edit "$TAG" \
-              --title "Potential ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-              --notes-file release-notes.md
+            gh release upload "$TAG" "$NAME" "$NAME.sha256" --clobber
+            gh release edit "$TAG" --title "$TAG" --notes "$NOTES" $PRERELEASE
           else
-            gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
-              --title "Potential ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-              --notes-file release-notes.md \
-              --prerelease
+            gh release create "$TAG" "$NAME" "$NAME.sha256" \
+              --title "$TAG" --notes "$NOTES" $PRERELEASE
           fi
