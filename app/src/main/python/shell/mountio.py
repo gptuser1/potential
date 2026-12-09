@@ -85,6 +85,9 @@ class SafBridgeIO:
     def append_text(self, uri, rel, text, encoding="utf-8") -> str:
         return str(self._call(self._b().appendText, uri, rel, text, encoding))
 
+    def append_bytes(self, uri, rel, data) -> str:
+        return str(self._call(self._b().appendBytes, uri, rel, data))
+
     def exists(self, uri, rel) -> bool:
         return bool(self._call(self._b().exists, uri, rel))
 
@@ -185,6 +188,13 @@ class LocalDirIO:
         p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("a", encoding=encoding) as f:
             f.write(text)
+        return str(p)
+
+    def append_bytes(self, uri, rel, data) -> str:
+        p = self._target(uri, rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("ab") as f:
+            f.write(data)
         return str(p)
 
     def exists(self, uri, rel) -> bool:

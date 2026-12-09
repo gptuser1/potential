@@ -160,6 +160,17 @@ object MountBridge {
     }
 
     @JvmStatic
+    fun appendBytes(uri: String, rel: String?, data: ByteArray?): String {
+        val (dir, name) = parentOf(uri, rel)
+        val file = dir.findFile(name) ?: dir.createFile(MIME, name)
+            ?: throw IllegalStateException("无法创建文件：$name")
+        ctx().contentResolver.openOutputStream(file.uri, "wa")?.use { out ->
+            out.write(data ?: ByteArray(0))
+        } ?: throw IllegalStateException("无法追加：$name")
+        return name
+    }
+
+    @JvmStatic
     fun mkdir(uri: String, rel: String?): String {
         val (dir, name) = parentOf(uri, rel)
         val made = dir.findFile(name) ?: dir.createDirectory(name)

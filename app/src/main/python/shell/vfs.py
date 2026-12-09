@@ -140,6 +140,10 @@ class VFS:
         vol, rel = self._target(vpath, write=True)
         return vol.append_text(rel, text, encoding)
 
+    def append_bytes(self, vpath, data) -> str:
+        vol, rel = self._target(vpath, write=True)
+        return vol.append_bytes(rel, data)
+
     # ---- 查询 ----
 
     def exists(self, vpath) -> bool:

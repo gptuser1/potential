@@ -106,6 +106,13 @@ class FS:
             f.write(text)
         return str(p)
 
+    def append_bytes(self, rel, data: bytes) -> str:
+        p = self._resolve(rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("ab") as f:
+            f.write(data)
+        return str(p)
+
     # ---- 查询 ----
 
     def exists(self, rel) -> bool:
