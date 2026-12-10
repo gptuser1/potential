@@ -15,18 +15,23 @@ FileNotFoundError。逐个扩展、逐个库打补丁覆盖不全，所以在内
   * builtins.open / io.open —— open()、io.open()、PIL/matplotlib 存图
     （注意 pathlib 只认 io.open 属性，两个都要 patch）
   * os.stat / os.listdir / os.scandir / os.remove / os.unlink / os.rmdir
-    / os.mkdir / os.makedirs / os.path.exists|isfile|isdir|getsize —— os.path
-    系列内部都转调 os.stat，patch 一处即可覆盖
+    / os.mkdir / os.makedirs / os.access / os.rename / os.replace
+    / os.chmod / os.utime
+  * os.path.exists|isfile|isdir|getsize|getmtime —— 内部都转调 os.stat
 
 设计约束：
   * 幂等：install() 多次调用只装一次；提供 uninstall() 便于测试还原。
-  * 精确判定：仅当路径以 '/' 开头且第一段是当前已挂载卷名时才拦截。
-    卷名从 mount 单例实时读取——用户运行时增删卷，拦截集合跟着变。
+  * 精确判定：路径首段命中内核保留前缀 -> 无条件透传真实文件系统；
+    否则命中当前已挂载卷名 -> 走 vfs。判定不看路径在真实文件系统上是否
+    存在——「真实路径暂时不存在」与「虚拟路径」在 lstat 下不可区分，靠
+    存在性探测会把内核新建文件劫持进虚拟卷（实测卷名 tmp 时内核写
+    mounts.json.tmp 直接崩）。保留名与卷名校验共用 mount.RESERVED_NAMES。
   * 不吞异常：vfs 抛出的错误原样透给调用方，便于脚本自检。
   * 线程安全：安装用锁；运行期只读 mount 的快照，无需持锁。
 """
 
 import builtins
+import errno
 import io
 import os
 import stat
@@ -63,23 +68,18 @@ def _vfs_split(path):
     first = s[1:].split("/", 1)[0]
     if not first:
         return None
+    # 第一道闸门：内核自身的真实顶层路径无条件透传。判据是名字，不是
+    # lstat 存在性——内核新建文件时真实路径尚不存在，存在性探测会把它
+    # 误判成虚拟路径（实测卷名 tmp 时 mounts.json.tmp 被劫持，mount.add
+    # 当场崩溃）。保留名与 mount.valid_name 共用同一份集合。
+    if first.lower() in mount_mod.RESERVED_NAMES:
+        return None
     try:
         names = mount_mod.get().names()
     except Exception:
         return None
     if first not in names:
         return None
-    # 内核自身的真实路径一律透传：只要真实文件系统上这个路径存在，
-    # 就绝不当成虚拟路径处理。这是防止全局 patch 误伤内核的关键闸门——
-    # 例如 /data/user/0/... 即使某段与卷名重合，真实存在就直接透传。
-    try:
-        _orig["lstat"](s)
-        return None
-    except FileNotFoundError:
-        pass
-    except (OSError, ValueError):
-        # 父目录缺失等其他 OS 错误：真实路径不可达，按虚拟路径处理
-        pass
     return vfs_mod.get(), s
 
 
@@ -190,6 +190,20 @@ def _open(file, mode="r", *args, **kwargs):
     return _VfsFile(vfs, vpath, mode, enc)
 
 
+def _mtime_of(vfs, vpath):
+    """从父目录的 list() 结果里取该项的 mtime；SAF 只在 list 里给这个字段。"""
+    parent, _, name = vpath.rpartition("/")
+    if not name:
+        return 0
+    for item in vfs.list(parent or "/"):
+        if item.get("name") == name:
+            try:
+                return int(item.get("mtime") or 0)
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
 def _stat_fn(path, *args, **kwargs):
     hit = _vfs_split(path)
     if hit is None:
@@ -200,13 +214,18 @@ def _stat_fn(path, *args, **kwargs):
     size = vfs.size(vpath)
     is_dir = vfs.is_dir(vpath)
     mode = (stat.S_IFDIR | 0o755) if is_dir else (stat.S_IFREG | 0o644)
-    return _stat_result(size, is_dir, mode)
+    return _stat_result(size, is_dir, mode, _mtime_of(vfs, vpath))
 
 
-def _stat_result(size, is_dir, mode):
-    """构造 os.stat_result：os.path.* 只读 st_mode / st_size / st_mtime。"""
+def _stat_result(size, is_dir, mode, mtime=0):
+    """构造 os.stat_result：os.path.* 只读 st_mode / st_size / st_mtime。
+
+    atime/ctime 用 mtime 近似（SAF 不单独暴露这两个时间）；uid/gid 给 0
+    表示未知，mode 固定权限位——SAF 没有 Unix 权限模型，这些字段只能近似，
+    但 mtime 必须真，否则依赖缓存失效 / 增量同步的库会全部误判。
+    """
     return os.stat_result((
-        mode, 0, 0, 0, 0, 0, size, 0, 0, 0,
+        mode, 0, 0, 0, 0, 0, size, mtime, mtime, mtime,
     ))
 
 
@@ -232,6 +251,10 @@ class _DirEntry:
         self.path = item["name"]
         self._dir = bool(item.get("dir"))
         self._size = int(item.get("size") or 0)
+        try:
+            self._mtime = int(item.get("mtime") or 0)
+        except (TypeError, ValueError):
+            self._mtime = 0
 
     def is_dir(self):
         return self._dir
@@ -241,7 +264,7 @@ class _DirEntry:
 
     def stat(self):
         mode = (stat.S_IFDIR | 0o755) if self._dir else (stat.S_IFREG | 0o644)
-        return _stat_result(self._size, self._dir, mode)
+        return _stat_result(self._size, self._dir, mode, self._mtime)
 
 
 def _dir_entries(items):
@@ -249,17 +272,32 @@ def _dir_entries(items):
 
 
 def _make_remove(kind):
-    """生成 remove / unlink / rmdir 的包装，各自透传给对应的原生函数。
+    """生成 remove / unlink / rmdir 的包装。
 
-    三者语义不同（rmdir 只能删空目录、unlink/remove 删文件），且 shutil.rmtree
-    会传 dir_fd 等关键字参数——必须保留原生签名，否则内核启动清理 staging 时
-    会因签名不匹配或「对目录调用 os.remove」而崩溃。
+    三者语义不同且必须保留：
+      * remove/unlink 只删文件，对目录抛 IsADirectoryError（原生语义）；
+      * rmdir 只删空目录，对文件抛 NotADirectoryError，非空抛 ENOTEMPTY。
+    真机 SAF 的 delete() 对目录是递归删、不校验空，所以这层必须补上原生
+    语义，否则脚本 os.remove(目录) 会把整棵目录树静默删掉。
+    shutil.rmtree 会传 dir_fd 等关键字参数——透传分支必须保留原生签名。
     """
     def fn(path, *args, **kwargs):
         hit = _vfs_split(path)
         if hit is None:
             return _orig[kind](path, *args, **kwargs)
         vfs, vpath = hit
+        is_dir = vfs.is_dir(vpath)
+        if kind in ("remove", "unlink"):
+            if is_dir:
+                raise IsADirectoryError(errno.EISDIR, "Is a directory", vpath)
+            return vfs.remove(vpath)
+        # rmdir
+        if not is_dir:
+            if vfs.exists(vpath):
+                raise NotADirectoryError(errno.ENOTDIR, "Not a directory", vpath)
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", vpath)
+        if vfs.list(vpath):
+            raise OSError(errno.ENOTEMPTY, "Directory not empty", vpath)
         return vfs.remove(vpath)
     fn.__name__ = kind
     return fn
@@ -287,6 +325,80 @@ def _mkdir(path, mode=0o777):
     return vfs.mkdir(vpath)
 
 
+def _access(path, mode, *args, **kwargs):
+    """os.access：虚拟路径按存在性 + 卷 ro/rw 判定，不用原生 lstat。"""
+    hit = _vfs_split(path)
+    if hit is None:
+        return _orig["access"](path, mode, *args, **kwargs)
+    vfs, vpath = hit
+    if mode == os.F_OK:
+        return vfs.exists(vpath)
+    if not vfs.exists(vpath):
+        return False
+    if mode & os.W_OK and not vfs.is_writable(vpath):
+        return False
+    if mode & os.X_OK:
+        return False  # 虚拟文件没有可执行语义
+    return True       # R_OK：卷可读（卷不存在时 exists 已 False）
+
+
+def _rename(src, dst, *args, **kwargs):
+    """os.rename：两端都虚拟走 vfs.rename；一端虚拟一端真实拒绝跨边界。
+
+    不能静默降级成 read+write+delete——那会撞 64MB 上限、丢元数据，且
+    跨边界的「移动」语义本来就不成立。原生 rename 是原子的，跨设备同样
+    抛 OSError(EXDEV)，这里对齐这个行为。
+    """
+    a, b = _vfs_split(src), _vfs_split(dst)
+    if a is None and b is None:
+        return _orig["rename"](src, dst, *args, **kwargs)
+    if a is None or b is None:
+        raise OSError(errno.EXDEV, "不能跨真实文件系统与虚拟卷移动", f"{src} -> {dst}")
+    return a[0].rename(a[1], b[1])
+
+
+def _replace(src, dst, *args, **kwargs):
+    """os.replace：与 rename 同路径，底层 rename 已实现目标覆盖语义。"""
+    return _rename(src, dst, *args, **kwargs)
+
+
+def _chmod(path, mode, *args, **kwargs):
+    """os.chmod：SAF 无文件权限模型，虚拟路径 no-op 成功返回。
+
+    shutil.copy/copy2 复制完内容后会调 chmod 复制权限位。若抛错，copy2
+    整体失败（实测 FileNotFoundError），但权限位本来就是伪造的固定值，
+    所以 no-op 是这里唯一合理的语义。
+    """
+    hit = _vfs_split(path)
+    if hit is None:
+        return _orig["chmod"](path, mode, *args, **kwargs)
+    if not hit[0].exists(hit[1]):
+        raise FileNotFoundError(hit[1])
+    return None
+
+
+def _utime(path, times=None, *args, **kwargs):
+    """os.utime：SAF 没有单独的设置时间 API，虚拟路径 no-op。"""
+    hit = _vfs_split(path)
+    if hit is None:
+        return _orig["utime"](path, times, *args, **kwargs)
+    if not hit[0].exists(hit[1]):
+        raise FileNotFoundError(hit[1])
+    return None
+
+
+def _listxattr(path, *args, **kwargs):
+    """os.listxattr：SAF 无扩展属性，虚拟路径返回空列表。
+
+    shutil.copy2 会调它复制 xattr，不 patch 会因虚拟路径不存在而抛
+    FileNotFoundError，导致 copy2 整体失败。
+    """
+    hit = _vfs_split(path)
+    if hit is None:
+        return _orig["listxattr"](path, *args, **kwargs)
+    return []
+
+
 def install():
     """安装桥接。幂等。应在 mount.init() 之后调用。"""
     global _installed
@@ -305,6 +417,12 @@ def install():
             "rmdir": os.rmdir,
             "makedirs": os.makedirs,
             "mkdir": os.mkdir,
+            "access": os.access,
+            "rename": os.rename,
+            "replace": os.replace,
+            "chmod": os.chmod,
+            "utime": os.utime,
+            "listxattr": getattr(os, "listxattr", None),
         })
         builtins.open = _open
         io.open = _open
@@ -312,12 +430,19 @@ def install():
         os.listdir = _listdir
         os.scandir = _scandir
         # 三种删除各自包装、各自透传，绝不能共用一个函数：
-        # rmdir 删空目录、unlink/remove 删文件，签名与语义都不同。
+        # rmdir 删空目录、unlink/remove 删文件，虚拟路径下还补原生抛错语义。
         os.remove = _make_remove("remove")
         os.unlink = _make_remove("unlink")
         os.rmdir = _make_remove("rmdir")
         os.makedirs = _makedirs
         os.mkdir = _mkdir
+        os.access = _access
+        os.rename = _rename
+        os.replace = _replace
+        os.chmod = _chmod
+        os.utime = _utime
+        if _orig["listxattr"] is not None:
+            os.listxattr = _listxattr
         _installed = True
 
 
@@ -338,6 +463,13 @@ def uninstall():
         os.rmdir = _orig["rmdir"]
         os.makedirs = _orig["makedirs"]
         os.mkdir = _orig["mkdir"]
+        os.access = _orig["access"]
+        os.rename = _orig["rename"]
+        os.replace = _orig["replace"]
+        os.chmod = _orig["chmod"]
+        os.utime = _orig["utime"]
+        if _orig.get("listxattr") is not None:
+            os.listxattr = _orig["listxattr"]
         _orig.clear()
         _installed = False
 

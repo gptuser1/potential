@@ -113,6 +113,29 @@ class FS:
             f.write(data)
         return str(p)
 
+    def open_stream(self, rel, mode="r", encoding: str = "utf-8"):
+        """分块读写句柄（与挂载卷 FSLike 同构），无 seek。
+
+        私有目录是本地真实文件，本可直接 open()，但统一返回 StreamHandle
+        让扩展在 ctx.fs / ctx.vfs 之间切换时接口一致。底层二进制打开，
+        文本编解码交给 StreamHandle。MAX_READ 对流式不适用。
+        """
+        from . import mountio
+        p = self._resolve(rel)
+        if any(c in mode for c in "wax+"):
+            p.parent.mkdir(parents=True, exist_ok=True)
+        raw_mode = "".join(c for c in mode if c in "rwax+") + "b"
+        f = p.open(raw_mode)
+        return mountio.StreamHandle(
+            read_fn=lambda n: f.read(n),
+            write_fn=lambda data: f.write(data),
+            flush_fn=lambda: f.flush(),
+            close_fn=lambda: f.close(),
+            writable=any(c in mode for c in "wax+"),
+            binary="b" in mode,
+            encoding=encoding,
+        )
+
     # ---- 查询 ----
 
     def exists(self, rel) -> bool:

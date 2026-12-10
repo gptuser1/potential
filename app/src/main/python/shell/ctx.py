@@ -228,7 +228,7 @@ class Ctx:
 
     def close(self):
         """卸载时调用。registry 的撤销已经处理了 route/task/port，
-        这里只关掉持有系统资源的东西（数据库连接、HTTP 连接池）。
+        这里只关掉持有系统资源的东西（数据库连接、HTTP 连接池、SAF 流）。
 
         用 __dict__ 取而不是 getattr：未声明权限时 http 是一个 Denied，
         它的 __getattr__ 会抛 PermissionError——连 close 都走不完的扩展
@@ -244,6 +244,12 @@ class Ctx:
                     closer()
                 except Exception:
                     pass
+        # 兜底关闭该扩展打开过的 SAF 流（未 close 的句柄不能泄漏到下一次加载）
+        try:
+            from . import mount as mount_mod
+            mount_mod.close_streams()
+        except Exception:
+            pass
 
     def __repr__(self):
         return (

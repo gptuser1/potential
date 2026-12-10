@@ -144,6 +144,26 @@ class VFS:
         vol, rel = self._target(vpath, write=True)
         return vol.append_bytes(rel, data)
 
+    def open_stream(self, vpath, mode="r", encoding="utf-8"):
+        """打开分块读写句柄，用于超过 MAX_READ 的大文件。
+
+        语义和内置 open 一致：mode 含 r 读、w 截断写、a 追加、x 新建，
+        无 b 时按 encoding 编解码文本（默认 utf-8）。
+        但**没有 seek**——SAF 文档流不支持随机定位，调用方按序读写即可。
+        视图节点（根 / /<目录项>）不能当文件打开。
+
+        写模式受卷 ro/rw 约束；路径防线复用 _target（控制字符 / .. / 反斜杠
+        全拦）。句柄是 mountio.StreamHandle，有 read(n)/write(data)/flush()/
+        close() 和上下文管理器。
+        """
+        writing = any(c in mode for c in "wax+")
+        vol, rel = self._target(vpath, write=writing)
+        if vol is None:
+            raise FileNotFoundError(vpath)
+        if not rel:
+            raise PermissionError(f"{vpath!r} 是目录项，不能当文件流打开")
+        return vol.open_stream(rel, mode, encoding)
+
     # ---- 查询 ----
 
     def exists(self, vpath) -> bool:
@@ -177,6 +197,20 @@ class VFS:
             return 0
         vol = self._volume(entry)
         return 0 if vol is None else vol.size(rel)
+
+    def is_writable(self, vpath) -> bool:
+        """这个虚拟路径所在卷是否可写。给 os.access(path, W_OK) 用。
+
+        只读语义属于卷（挂载时的 ro/rw），不是文件权限：目录项本身恒可写性
+        由卷决定；根不是文件，返回 False。卷不存在/授权失效一律 False。
+        """
+        entry, rel, parts = _parse(vpath)
+        if not parts:
+            return False
+        vol = self._volume(entry)
+        if vol is None:
+            return False
+        return not getattr(vol, "read_only", True)
 
     def list(self, vpath=ROOT) -> list:
         """列目录，返回 [{name, dir, size, mtime}]，按目录优先、名字排序。

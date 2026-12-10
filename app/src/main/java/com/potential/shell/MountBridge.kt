@@ -7,7 +7,11 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.charset.Charset
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 命名挂载卷的宿主实现（Adapter 的被适配端）。
@@ -256,6 +260,87 @@ object MountBridge {
     fun size(uri: String, rel: String?): Long {
         val node = find(uri, rel) ?: return 0L
         return if (node.isFile) node.length() else 0L
+    }
+
+    // ---------------------------------------------------------------- 流式 IO
+    //
+    // 大文件（>64MB）不能靠 readBytes/writeBytes 整块进内存，SAF 也不支持
+    // seek。这里用一个整数 id 持有打开的输入/输出流，Python 侧分块读写，
+    // close 时统一释放。id 是进程内递增计数，不跨进程共享——停扩展时
+    // closeAllStreams 会兜底释放所有未关闭的句柄。
+
+    private class Stream(val input: InputStream?, val output: OutputStream?) {
+        fun closeQuietly() {
+            input?.close()
+            output?.close()
+        }
+    }
+
+    private val streams = ConcurrentHashMap<Int, Stream>()
+    private val streamSeq = AtomicInteger(0)
+
+    /** 打开流返回 id。mode 语义同 Python：含 r 读、含 w/a/x 写（w 截断、a 追加）。 */
+    @JvmStatic
+    fun openStream(uri: String, rel: String?, mode: String?): Int {
+        val m = mode ?: "r"
+        val writing = m.any { it in "wax+" }
+        val cr = ctx().contentResolver
+        if (writing) {
+            val (dir, name) = parentOf(uri, rel)
+            val file = dir.findFile(name) ?: dir.createFile(MIME, name)
+                ?: throw IllegalStateException("无法创建文件：$name")
+            val out = cr.openOutputStream(file.uri, if ('a' in m) "wa" else "wt")
+                ?: throw IllegalStateException("无法写入：$name")
+            val id = streamSeq.incrementAndGet()
+            streams[id] = Stream(null, out)
+            return id
+        }
+        val node = find(uri, rel) ?: throw java.io.FileNotFoundException(rel)
+        val input = cr.openInputStream(node.uri) ?: throw java.io.FileNotFoundException(rel)
+        val id = streamSeq.incrementAndGet()
+        streams[id] = Stream(input, null)
+        return id
+    }
+
+    /** 从读流取 n 字节；n<=0 视为 1。返回空数组表示 EOF。 */
+    @JvmStatic
+    fun streamRead(id: Int, n: Int): ByteArray {
+        val s = streams[id] ?: throw IllegalStateException("无效的流 id：$id（可能已关闭）")
+        val input = s.input ?: throw IllegalStateException("该流不可读")
+        val want = if (n <= 0) 1 else n
+        val buf = ByteArray(want)
+        var off = 0
+        // 尽量读满，和 Python BufferedReader.read(n) 语义一致
+        while (off < want) {
+            val got = input.read(buf, off, want - off)
+            if (got < 0) break
+            off += got
+        }
+        return if (off == 0) ByteArray(0) else buf.copyOf(off)
+    }
+
+    @JvmStatic
+    fun streamWrite(id: Int, data: ByteArray?) {
+        val s = streams[id] ?: throw IllegalStateException("无效的流 id：$id（可能已关闭）")
+        val out = s.output ?: throw IllegalStateException("该流不可写")
+        out.write(data ?: ByteArray(0))
+    }
+
+    @JvmStatic
+    fun streamFlush(id: Int) {
+        streams[id]?.output?.flush()
+    }
+
+    @JvmStatic
+    fun streamClose(id: Int) {
+        streams.remove(id)?.closeQuietly()
+    }
+
+    /** 停扩展 / 卸载时的兜底：关闭所有仍持有的流。 */
+    @JvmStatic
+    fun closeAllStreams() {
+        for (s in streams.values) s.closeQuietly()
+        streams.clear()
     }
 
     /** 授权名建议：从 treeUri 的 document id 末段取，清洗成合法卷名字符集。 */

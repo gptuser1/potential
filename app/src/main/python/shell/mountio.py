@@ -32,6 +32,61 @@ class MountIOError(OSError):
     """
 
 
+class StreamHandle:
+    """分块读写句柄：包住后端原生流，屏蔽 SAF id 与本地文件对象的差异。
+
+    只有 read(n) / write(data) / flush() / close() 四个动作，没有 seek——
+    SAF 授权树上的文档流本身不支持随机定位。上下文管理器保证异常时也 close。
+
+    后端流永远是字节（Kotlin InputStream/OutputStream），文本模式由本层
+    做编解码：无 b 的 mode 下 write 收 str、read 返回 str，和内置 open 一致。
+    """
+
+    def __init__(self, read_fn, write_fn, flush_fn, close_fn, writable,
+                 binary=True, encoding="utf-8"):
+        self._read = read_fn
+        self._write = write_fn
+        self._flush = flush_fn
+        self._close = close_fn
+        self.writable = writable
+        self._binary = binary
+        self._enc = encoding
+        self._closed = False
+
+    def read(self, n=-1):
+        if self._closed:
+            raise ValueError("流已关闭")
+        if n is None or n < 0:
+            # 没有 seek 就不能便宜地读出总长；按固定块读，调用方循环到空为止。
+            n = 1024 * 1024
+        data = self._read(int(n))
+        return data if self._binary else data.decode(self._enc)
+
+    def write(self, data):
+        if self._closed:
+            raise ValueError("流已关闭")
+        if not self.writable:
+            raise PermissionError("只读流")
+        raw = data if self._binary else str(data).encode(self._enc)
+        return self._write(raw)
+
+    def flush(self):
+        if not self._closed:
+            self._flush()
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self._close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
 class SafBridgeIO:
     """真机策略：每个调用都过 Kotlin 的 MountBridge 静态方法。
 
@@ -41,6 +96,7 @@ class SafBridgeIO:
 
     def __init__(self, bridge=None):
         self._bridge = bridge
+        self._open_sids = set()  # 本实例打开的 Kotlin 流 id，卸载时兜底关闭
 
     def _b(self):
         if self._bridge is None:
@@ -87,6 +143,36 @@ class SafBridgeIO:
 
     def append_bytes(self, uri, rel, data) -> str:
         return str(self._call(self._b().appendBytes, uri, rel, data))
+
+    def open_stream(self, uri, rel, mode="r", encoding="utf-8") -> StreamHandle:
+        b = self._b()
+        sid = int(self._call(b.openStream, uri, rel, mode))
+        self._open_sids.add(sid)
+        writable = any(c in mode for c in "wax+")
+
+        def _close():
+            self._open_sids.discard(sid)
+            self._call(b.streamClose, sid)
+
+        return StreamHandle(
+            read_fn=lambda n: bytes(self._call(b.streamRead, sid, n)),
+            write_fn=lambda data: self._call(b.streamWrite, sid, data),
+            flush_fn=lambda: self._call(b.streamFlush, sid),
+            close_fn=_close,
+            writable=writable,
+            binary="b" in mode,
+            encoding=encoding,
+        )
+
+    def close_streams(self):
+        """兜底关闭本实例打开过的全部流（扩展卸载/崩溃时调）。"""
+        b = self._b()
+        for sid in list(self._open_sids):
+            try:
+                self._call(b.streamClose, sid)
+            except Exception:
+                pass
+        self._open_sids.clear()
 
     def exists(self, uri, rel) -> bool:
         return bool(self._call(self._b().exists, uri, rel))
@@ -196,6 +282,24 @@ class LocalDirIO:
         with p.open("ab") as f:
             f.write(data)
         return str(p)
+
+    def open_stream(self, uri, rel, mode="r", encoding="utf-8") -> StreamHandle:
+        p = self._target(uri, rel)
+        if any(c in mode for c in "wax+"):
+            p.parent.mkdir(parents=True, exist_ok=True)
+        # 底层一律二进制打开，文本编解码交给 StreamHandle，和 SafBridgeIO
+        # （Kotlin 流永远是字节）保持完全一致的语义。
+        raw_mode = "".join(c for c in mode if c in "rwax+") + "b"
+        f = p.open(raw_mode)
+        return StreamHandle(
+            read_fn=lambda n: f.read(n),
+            write_fn=lambda data: f.write(data),
+            flush_fn=lambda: f.flush(),
+            close_fn=lambda: f.close(),
+            writable=any(c in mode for c in "wax+"),
+            binary="b" in mode,
+            encoding=encoding,
+        )
 
     def exists(self, uri, rel) -> bool:
         try:

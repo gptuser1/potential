@@ -27,10 +27,25 @@ from typing import Protocol, runtime_checkable
 from . import mountio
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
-# 内核真实路径占用的顶层名禁止作卷名：挂一个叫 data 的卷会让虚拟路径判定
-# 与 /data/user/0/... 这类内核路径混淆（见 vfsbridge）。大小写不敏感。
-RESERVED_NAMES = frozenset({"data"})
-NAME_HINT = "卷名只能用英文、数字、下划线和减号，长度 1–32，且不能是保留名 data"
+# 内核自身会访问的真实顶层目录名，禁止作卷名。vfsbridge 用同一份集合做
+# 「确定性透传」：首段命中的路径一律走原生文件系统，不看真实路径是否存在。
+#
+# 为什么不能再靠 lstat 存在性判定：真实路径「暂时不存在」（内核新建文件）
+# 和「虚拟路径」在 lstat 下都是 FileNotFoundError。实测把卷命名成 tmp 后，
+# 内核写 mounts.json.tmp 时被误判成虚拟路径，直接让 mount.add 崩溃。
+#
+# 不含 home：它是约定卷名（/home 是示例挂载点），且真机 Android 没有真实
+# /home，内核不会访问它；沙箱测试用 home 作卷名。
+RESERVED_NAMES = frozenset({
+    "acct", "apex", "bin", "boot", "cache", "config", "data", "dev", "etc",
+    "lib", "lib64", "media", "metadata", "mnt", "oem", "odm", "opt", "postinstall",
+    "proc", "product", "recovery", "root", "run", "sbin", "sdcard",
+    "storage", "sys", "system", "tmp", "usr", "var", "vendor",
+})
+NAME_HINT = (
+    "卷名只能用英文、数字、下划线和减号，长度 1–32，"
+    "且不能是内核保留名（data / storage / sdcard / tmp 等）"
+)
 MODES = ("ro", "rw")
 
 
@@ -46,6 +61,7 @@ class FSLike(Protocol):
     def write_json(self, rel, obj, indent: int = 0) -> str: ...
     def append_text(self, rel, text, encoding: str = "utf-8") -> str: ...
     def append_bytes(self, rel, data) -> str: ...
+    def open_stream(self, rel, mode="r", encoding="utf-8"): ...
     def exists(self, rel) -> bool: ...
     def is_file(self, rel) -> bool: ...
     def is_dir(self, rel) -> bool: ...
@@ -136,6 +152,17 @@ class Volume:
     def append_bytes(self, rel, data) -> str:
         self._guard_write(rel)
         return self._io.append_bytes(self._uri, self._resolve(rel), data)
+
+    def open_stream(self, rel, mode="r", encoding="utf-8"):
+        """打开分块读写句柄。写模式（含 w/a/x/+）受卷 ro/rw 约束。
+
+        与 read_bytes 不同，这里不查 MAX_READ——流式存在的意义就是处理
+        超过单次读取上限的大文件。上限是「一次性」的限制，不是文件本身。
+        """
+        writing = any(c in mode for c in "wax+")
+        if writing:
+            self._guard_write(rel)
+        return self._io.open_stream(self._uri, self._resolve(rel), mode, encoding)
 
     # ---- 查询 ----
 
@@ -416,3 +443,19 @@ def get() -> MountManager:
     if _instance is None:
         _instance = MountManager(".", io=None)
     return _instance
+
+
+def close_streams():
+    """卸载扩展时兜底关闭挂-mounted 流，防止未 close 的句柄泄漏。
+
+    真机 SafBridgeIO 持有 Kotlin 侧 InputStream/OutputStream；扩展崩溃或
+    忘记 close 时，句柄会一直占着 SAF 文档 URI。Ctx.close 走所有卸载路径，
+    在这里统一收口。沙箱 LocalDirIO 无此必要（文件对象随 GC 回收）。
+    """
+    io = get()._io
+    closer = getattr(io, "close_streams", None)
+    if callable(closer):
+        try:
+            closer()
+        except Exception:
+            pass

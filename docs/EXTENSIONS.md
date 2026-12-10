@@ -307,7 +307,7 @@ def teardown(ctx=None):
 |---|---|
 | 导入 zip | 32 MB，最多 3000 个文件，解压后 96 MB |
 | 编辑器单文件 | 512 KB |
-| `ctx.fs` 单次读取 | 64 MB |
+| `ctx.fs` 整块 `read_bytes` | 64 MB（大文件用 `open_stream` 分块读，无此限制） |
 | `ctx.kv` 整份 | 4 MB |
 | `ctx.store` 单值 | 256 KB，key 最长 200 字符 |
 | 请求体 | 40 MB |
@@ -393,6 +393,24 @@ ctx.fs.remove("notes/backup.md")  # 目录会递归删除
 ctx.fs.path("notes/b.md")         # 绝对路径，给需要真实路径的库用
 ctx.fs.usage()                    # {"bytes": ..., "files": ...}
 ```
+
+超过 64 MB 的文件不能用 `read_bytes` / `write_bytes` 整块读写，改用流式句柄（按块读写，**无 seek**）：
+
+```python
+with ctx.fs.open_stream("big.dat", "rb") as s:
+    while True:
+        chunk = s.read(1024 * 1024)   # 每次至多 n 字节，返回 b"" 表示读完
+        if not chunk:
+            break
+        handle(chunk)
+
+with ctx.fs.open_stream("out.dat", "wb") as s:
+    for chunk in chunks:
+        s.write(chunk)
+    s.flush()
+```
+
+`mode` 语义和内置 `open` 一致（`r/w/a/x/+`，加 `b` 为二进制；文本模式按 `encoding="utf-8"` 编解码）。句柄有 `read(n)` / `write(data)` / `flush()` / `close()` 和上下文管理器；**不支持 seek**（SAF 文档流不能随机定位）。流式句柄可在后台线程里长期持有，但用完必须 `close()`——扩展卸载时内核会兜底关闭未关的句柄。
 
 `ctx.cache` 的用法完全一样，根目录是 `cache/`。
 
@@ -719,6 +737,30 @@ vol.walk("")                         # 递归遍历，目录/文件同一接口
 
 `get()` 返回的对象满足和 `ctx.fs` 一样的读写接口（`read_text` / `write_json` / `list` / `mkdir` …
 见 5.3），所以同一段文件处理代码可以在私有区和挂载卷之间互换。
+
+### 5.14b ctx.vfs：联合虚拟根
+
+需要 `"permissions": ["storage"]`。`ctx.vfs` 把所有挂载卷合成一棵以 `/` 为根的树，
+根下的目录项就是卷名，扩展不用记「卷名 + 相对路径」两套写法：
+
+```python
+ctx.vfs.list("/")                    # 所有卷名，呈现为目录
+ctx.vfs.read_text("/photos/a.txt")
+ctx.vfs.write_bytes("/docs/out.bin", data)
+ctx.vfs.exists("/photos"); ctx.vfs.is_dir("/photos/2024")
+ctx.vfs.rename("/photos/a.txt", "/photos/b.txt")   # 同卷原子；跨卷拒绝
+ctx.vfs.walk("/")                    # 递归遍历所有卷
+ctx.vfs.is_writable("/photos/a.txt") # 卷是否可写
+```
+
+和 `ctx.fs` 一样，超过 64 MB 的文件用 `ctx.vfs.open_stream("/photos/big.bin", "rb")` 分块读写
+（无 seek，见 5.3）。
+
+脚本里直接写虚拟绝对路径（`open("/photos/a.txt")`、`os.listdir("/photos")`、
+`pathlib.Path("/photos/a.txt")`）也会被内核桥自动转到 vfs——PIL、matplotlib 等
+不认 `ctx.vfs` 的第三方库照样能用。虚拟路径判定是确定性的：首段是内核保留名
+（`data` / `storage` / `sdcard` / `tmp` 等真实顶层目录）时一律走真实文件系统，
+其余首段命中已挂载卷名才走 vfs；这些保留名也禁止用作卷名。
 
 约定：
 
