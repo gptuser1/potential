@@ -16,12 +16,13 @@
             android:endColor="#12233F"
             android:angle="160" />
     </path>
-    <!-- 字母 P：竖笔 + 上半圆碗，圆头圆角，对应 .ablogo 的粗体 P -->
+    <!-- 字母 P：实心竖笔 -->
     <path
-        android:pathData="M42,80 L42,28 M42,28 L56,28 C66,28 72,34 72,42 C72,50 66,56 56,56 L42,56"
-        android:strokeColor="#9CC0FF"
-        android:strokeWidth="11"
-        android:strokeLinecap="round"
-        android:strokeLinejoin="round"
-        android:fillColor="@android:color/transparent" />
+        android:fillColor="#9CC0FF"
+        android:pathData="M36,26 h12 v54 h-12 z" />
+    <!-- 字母 P 的碗：外半圆减内半圆（evenOdd 挖空） -->
+    <path
+        android:fillColor="#9CC0FF"
+        android:fillType="evenOdd"
+        android:pathData="M48,26 h10 a16,15 0 0 1 0,30 h-10 z M48,35 h8 a7,6 0 0 1 0,12 h-8 z" />
 </vector>
