@@ -1537,8 +1537,6 @@ function renderMgAbout(conf){
       <a href="https://github.com/gptuser1/potential">源码仓库</a>
       <a href="https://github.com/gptuser1/potential-extensions">扩展仓库</a>
     </div>
-    <div class="snote" style="margin-top:14px">SPEC 管边界，EXTENSIONS 写扩展接口，
-      PROGRESS 记进度；都在仓库 docs/ 下。</div>
   `;
   // 首屏数据里没有的运行时字段，补一次 state
   if(DATA.py == null || DATA.uptime == null){

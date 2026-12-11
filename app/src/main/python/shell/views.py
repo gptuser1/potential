@@ -24,6 +24,8 @@ def manage_page(payload: dict, kernel_version: str, theme_css: str = "") -> str:
     首屏不再等一次 XHR：桌面在 HTML 到达时就已经画好，点图标不会点空。
     theme_css 是各主题包 <style data-skin disabled>…</style> 的拼接，进来后
     按 ui.skin 由 JS 切换 disabled，切换不重新拉页面。
+    kernel_version 保留是为了调用方签名稳定；版本号只在「关于」页显示，
+    桌面标题旁不再放。
     """
     import json as _json
 
@@ -34,7 +36,6 @@ def manage_page(payload: dict, kernel_version: str, theme_css: str = "") -> str:
     head = (
         _HEAD.replace("__CSS__", CSS)
         .replace("__THEMES__", theme_css or "")
-        .replace("__VERSION__", kernel_version)
     )
     return head.replace(
         "<script>__JS__</script>",
