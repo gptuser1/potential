@@ -35,8 +35,9 @@ class MountIOError(OSError):
 class StreamHandle:
     """分块读写句柄：包住后端原生流，屏蔽 SAF id 与本地文件对象的差异。
 
-    只有 read(n) / write(data) / flush() / close() 四个动作，没有 seek——
+    read(n) / read() / write(data) / flush() / close() 五个动作，没有 seek——
     SAF 授权树上的文档流本身不支持随机定位。上下文管理器保证异常时也 close。
+    read(n) 读至多 n 字节；无参 read()/read(-1) 与内置文件一致，读到 EOF。
 
     后端流永远是字节（Kotlin InputStream/OutputStream），文本模式由本层
     做编解码：无 b 的 mode 下 write 收 str、read 返回 str，和内置 open 一致。
@@ -57,8 +58,17 @@ class StreamHandle:
         if self._closed:
             raise ValueError("流已关闭")
         if n is None or n < 0:
-            # 没有 seek 就不能便宜地读出总长；按固定块读，调用方循环到空为止。
-            n = 1024 * 1024
+            # 标准 file-like 语义：read()/read(-1) 读到 EOF。底层无 seek、
+            # 拿不到总长，按固定块循环读到底再拼。requests 等把句柄当普通
+            # file object、只调一次 read() 的库才不会静默截断到第一块。
+            parts = []
+            while True:
+                chunk = self._read(1024 * 1024)
+                if not chunk:
+                    break
+                parts.append(chunk)
+            data = b"".join(parts)
+            return data if self._binary else data.decode(self._enc)
         data = self._read(int(n))
         return data if self._binary else data.decode(self._enc)
 

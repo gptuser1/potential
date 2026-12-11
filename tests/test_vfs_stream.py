@@ -71,6 +71,17 @@ with vv.open_stream("/home/huge.bin", "r") as s:
 check("分块读总字节正确", total == 65 * 1024 * 1024, f"got {total}")
 check("确实分了多块读", blocks >= 65, f"blocks={blocks}")
 
+print("\n[2b] 无参 read() 读到 EOF（对齐 file-like 语义）")
+# requests 的 files= 组装 multipart 时只调一次无参 read()。3MB 跨过内核的
+# 1MB 块，若 read() 只返回一块就会静默截断——这里直接锁住这个行为。
+with vv.open_stream("/home/readall.bin", "wb") as s:
+    s.write(b"A" * (3 * 1024 * 1024))
+with vv.open_stream("/home/readall.bin", "rb") as s:
+    got = s.read()
+check("无参 read() 读满 3MB，不止第一块", len(got) == 3 * 1024 * 1024, f"got {len(got)}")
+with vv.open_stream("/home/readall.bin", "r") as s:
+    check("文本模式无参 read() 同样读到 EOF", len(s.read()) == 3 * 1024 * 1024)
+
 print("\n[3] 流式写 + 读回（二进制模式）")
 with vv.open_stream("/home/w.bin", "wb") as s:
     for i in range(8):

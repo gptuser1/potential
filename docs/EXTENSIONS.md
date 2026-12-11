@@ -410,7 +410,7 @@ with ctx.fs.open_stream("out.dat", "wb") as s:
     s.flush()
 ```
 
-`mode` 语义和内置 `open` 一致（`r/w/a/x/+`，加 `b` 为二进制；文本模式按 `encoding="utf-8"` 编解码）。句柄有 `read(n)` / `write(data)` / `flush()` / `close()` 和上下文管理器；**不支持 seek**（SAF 文档流不能随机定位）。流式句柄可在后台线程里长期持有，但用完必须 `close()`——扩展卸载时内核会兜底关闭未关的句柄。
+`mode` 语义和内置 `open` 一致（`r/w/a/x/+`，加 `b` 为二进制；文本模式按 `encoding="utf-8"` 编解码）。`read(n)` 读至多 n 字节，**无参 `read()` / `read(-1)` 读到 EOF**，和内置文件一致——所以把它交给按标准 file-like 语义只调一次 `read()` 的库（如 `requests` 的 multipart `files=`）也安全。句柄有 `read` / `write(data)` / `flush()` / `close()` 和上下文管理器；**不支持 seek**（SAF 文档流不能随机定位）。流式句柄可在后台线程里长期持有，但用完必须 `close()`——扩展卸载时内核会兜底关闭未关的句柄。
 
 `ctx.cache` 的用法完全一样，根目录是 `cache/`。
 
