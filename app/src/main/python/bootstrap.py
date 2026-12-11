@@ -103,12 +103,14 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
-          tries: int = 10) -> int:
+          tries: int = 10, version_name: str = "") -> int:
     """初始化内核并绑定 127.0.0.1，端口冲突时在 31000–31009 内顺延。
 
     plugins_dir 与 data_dir 由 Kotlin 侧传入真实路径：
       plugins_dir = getExternalFilesDir("plugins")
       data_dir    = filesDir
+    version_name 是 APK 的 versionName（foxbuild 注入），是App唯一版本号；
+    真机由 Kotlin 传入，沙箱留空则用 loader 里的默认值。
     """
     global _server, _port
 
@@ -118,6 +120,10 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
 
         kernel = loader.init(plugins_dir or ".", data_dir or ".")
         klog = kernel.log
+        # 全 App 只有一个版本：foxbuild 打进 APK 的 versionName。kotlin 读到后
+        # 传进来，覆盖 loader 的沙箱默认值，让 /state、备份、ctx.kernel 全对齐。
+        if version_name:
+            loader.KERNEL_VERSION = version_name
 
         # 能力层的三个全局对象。都在这里初始化，不用各处 lazy get——
         # lazy get 会让「谁先调用谁决定日志去哪」这种偶然性进到运行时。
@@ -169,6 +175,11 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
             return p
 
     raise RuntimeError(f"no free port in {preferred}..{preferred + tries}")
+
+
+def start_from_host(plugins_dir: str, data_dir: str, version_name: str) -> int:
+    """宿主（Kotlin）入口：只传路径和 APK 版本，端口策略留在内核侧。"""
+    return start(plugins_dir, data_dir, version_name=version_name)
 
 
 def _mount_runtime_site(klog):
