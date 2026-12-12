@@ -78,6 +78,13 @@ class MainActivity : AppCompatActivity() {
     private var startupLogged = false
     private var restarting = false
 
+    /**
+     * 系统 WebView 低于 87 时，桌面改成 /lite 轻量页，扩展入口交给外部浏览器。
+     * 完整界面用到 CSS inset（87）和 flex gap（84），旧内核硬加载只会白屏。
+     */
+    @Volatile
+    private var liteMode = false
+
     /** 栈底在下、栈顶在上。最后一个就是屏幕上看得见的那个。 */
     private class Page(val id: String, var path: String, val view: WebView)
 
@@ -154,6 +161,7 @@ class MainActivity : AppCompatActivity() {
             webViewClient = clientFor(null)
             webChromeClient = consoleLogger()
         }
+        liteMode = currentWebViewMajor() in 1 until MIN_FULL_MAJOR
 
         loading = ProgressBar(this).apply {
             visibility = View.GONE
@@ -219,6 +227,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         pending = savedInstanceState
+        // 冷启动也要接住通知里的 potential://ext/<id>；热启动走 onNewIntent。
+        if (savedInstanceState == null) pendingExt = extIdFrom(intent)
 
         thread(name = "wait-py") {
             val ok = PyRuntime.awaitReady()
@@ -246,6 +256,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun base() = "http://127.0.0.1:${PyRuntime.port}"
 
+    /** WebView 主版本；拿不到返回 0，交给服务端按 UA 再判断一次。 */
+    private fun currentWebViewMajor(): Int = try {
+        val v = WebView.getCurrentWebViewPackage()?.versionName ?: ""
+        Regex("^(\\d+)").find(v)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    } catch (t: Throwable) {
+        Log.w(TAG, "read WebView version failed", t)
+        0
+    }
+
+    private fun deskUrl(): String = if (liteMode) "${base()}/lite" else "${base()}/"
+
     private fun urlOf(id: String, path: String): String {
         val p = if (path.startsWith("/")) path else "/$path"
         return "${base()}/ext/$id$p"
@@ -254,7 +275,7 @@ class MainActivity : AppCompatActivity() {
     private fun openDesk() {
         desk.visibility = View.VISIBLE
         if (desk.url.isNullOrEmpty() || desk.url == "about:blank") {
-            desk.loadUrl("${base()}/")
+            desk.loadUrl(deskUrl())
         }
     }
 
@@ -262,6 +283,17 @@ class MainActivity : AppCompatActivity() {
     private fun openExt(id: String, path: String = "/") {
         if (PyRuntime.port <= 0) {
             showError("内核尚未就绪", "稍后重试，或从菜单重启")
+            return
+        }
+
+        // 旧内核不接扩展页：完整页面需要 Chromium 87，直接交给外部浏览器。
+        if (liteMode) {
+            if (!openExternal(Uri.parse(urlOf(id, path)))) {
+                showError(
+                    "无法打开浏览器",
+                    "系统 WebView 低于 Chromium 87，扩展页需要在浏览器中打开"
+                )
+            }
             return
         }
 
@@ -471,12 +503,14 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
             if (extId == null) {
+                // 服务端按 UA 重定向到 /lite；即使版本号读不到，这里也能记住降级状态
+                if (url != null && url.contains("/lite")) liteMode = true
                 // 桌面的兜底：桥没拦住、WebView 已经开始导航到扩展页时，
                 // 立刻停掉再交给宿主。不然桌面会被顶掉。
                 if (url != null && url.startsWith("${base()}/ext/")) {
                     view.stopLoading()
                     intercept(view, Uri.parse(url), null)
-                    view.loadUrl("${base()}/")
+                    view.loadUrl(deskUrl())
                 }
                 return
             }
@@ -757,7 +791,7 @@ class MainActivity : AppCompatActivity() {
         val jump = pendingExt
         pendingExt = null
         if (jump != null) {
-            desk.loadUrl("${base()}/")
+            desk.loadUrl(deskUrl())
             openExt(jump)
             return
         }
@@ -766,7 +800,13 @@ class MainActivity : AppCompatActivity() {
         val paths = saved?.getStringArrayList(KEY_PATHS)
 
         if (ids.isNullOrEmpty() || paths == null) {
-            desk.loadUrl("${base()}/")
+            desk.loadUrl(deskUrl())
+            return
+        }
+
+        // 降级模式不恢复扩展页：旧内核渲染不了，恢复了也只会白屏
+        if (liteMode) {
+            desk.loadUrl(deskUrl())
             return
         }
 
@@ -916,6 +956,18 @@ class MainActivity : AppCompatActivity() {
                 if (!isFinishing && !isDestroyed) clearWebCacheNow()
             }
         }
+
+        /** 降级页用：把完整界面交给系统浏览器。 */
+        @JavascriptInterface
+        fun openBrowser() {
+            if (!deskPage) return
+            val port = PyRuntime.port
+            if (port <= 0) return
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                openExternal(Uri.parse("http://127.0.0.1:$port/"))
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 稳定性
@@ -992,7 +1044,7 @@ class MainActivity : AppCompatActivity() {
             this, "已清理 WebView 缓存，释放 ${fmtBytes(freed)}", Toast.LENGTH_SHORT
         ).show()
 
-        if (PyRuntime.port > 0) desk.loadUrl("${base()}/")
+        if (PyRuntime.port > 0) desk.loadUrl(deskUrl())
         Handler(Looper.getMainLooper()).postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
             desk.evaluateJavascript(
@@ -1203,6 +1255,9 @@ class MainActivity : AppCompatActivity() {
 
         /** 同时开着的扩展页上限。再多几乎都是误触堆出来的。 */
         private const val MAX_STACK = 6
+
+        /** 完整界面需要 Chromium 87（CSS inset）；低于它改走 /lite。 */
+        private const val MIN_FULL_MAJOR = 87
 
         private const val KEY_IDS = "stack.ids"
         private const val KEY_PATHS = "stack.paths"

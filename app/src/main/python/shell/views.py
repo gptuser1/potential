@@ -16,6 +16,12 @@ _UI = Path(__file__).with_name("ui")
 CSS = (_UI / "app.css").read_text(encoding="utf-8")
 JS = (_UI / "app.js").read_text(encoding="utf-8")
 _HEAD = (_UI / "head.html").read_text(encoding="utf-8")
+# 旧 WebView 专用的降级页：只用 ES5 和基础 CSS，不加载 app.css / app.js。
+LITE = (_UI / "lite.html").read_text(encoding="utf-8")
+
+
+def lite_page() -> str:
+    return LITE
 
 
 def manage_page(payload: dict, kernel_version: str, theme_css: str = "") -> str:

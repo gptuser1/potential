@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Potential · 降级模式</title>
+<style>
+  html,body{margin:0;background:#0B0D10;color:#E8ECF2}
+  body{
+    padding:18px 16px 40px;
+    font:15px/1.55 -apple-system,"Noto Sans SC","PingFang SC",system-ui,sans-serif;
+    -webkit-text-size-adjust:100%;
+  }
+  h1{font-size:22px;font-weight:650;margin:0 0 5px;letter-spacing:.3px}
+  h2{font-size:15px;font-weight:600;margin:0 0 7px}
+  p{color:#A9B4C0;font-size:13px;margin:7px 0}
+  .tag{color:#7F8B99;font-size:12.5px;margin:0 0 18px}
+  .card{
+    background:#151A20;border:1px solid #252C35;border-radius:12px;
+    padding:14px;margin:0 0 12px;
+  }
+  .hint{color:#7F8B99;font-size:12px;margin-top:9px}
+  .warn{color:#FFB020}
+  button{
+    display:inline-block;font:inherit;color:#E8ECF2;background:#1B2129;
+    border:1px solid #252C35;border-radius:9px;
+    padding:10px 13px;margin:7px 8px 0 0;
+  }
+  button.primary{background:#1D3A66;border-color:#3D6FB8;color:#CFE0FF}
+  button.danger{background:#3A1F22;border-color:#7A3438;color:#FFB4B4}
+  button:disabled{opacity:.45}
+  pre{
+    margin:9px 0 0;white-space:pre-wrap;word-break:break-word;
+    font:12px/1.65 ui-monospace,Menlo,Consolas,monospace;color:#B9C4D0;
+  }
+</style>
+</head><body>
+
+<h1>Potential</h1>
+<div class="tag">降级模式 · 系统 WebView <b id="wv">…</b>，低于 Chromium 87</div>
+
+<div class="card">
+  <h2>推荐：用浏览器打开完整界面</h2>
+  <p>桌面、扩展、设置都在浏览器里；App 这边只保留必须由原生完成的操作。</p>
+  <button class="primary" id="openBtn" onclick="openFull()">用浏览器打开</button>
+  <div class="hint" id="openHint"></div>
+</div>
+
+<div class="card">
+  <h2>App 内操作</h2>
+  <p>这些动作依赖系统文件选择器或进程控制，浏览器里做不了。</p>
+  <button onclick="doImport()">导入扩展 zip</button>
+  <button onclick="doMount()">添加挂载目录</button>
+  <button class="danger" onclick="doRestart()">重启内核</button>
+  <button class="danger" onclick="doClearCache()">清理 App WebView 缓存</button>
+  <div class="hint" id="msg"></div>
+</div>
+
+<div class="card">
+  <h2>运行状态</h2>
+  <pre id="status">读取中…</pre>
+  <button onclick="refresh()">刷新</button>
+</div>
+
+<div class="hint">
+  浏览器和 App 的 localStorage、Cookie 是两套；扩展在浏览器里的本地状态不会和 App 共享。
+  请保持 Potential 在后台运行，浏览器页面才不会断。
+</div>
+
+<script>
+var chromeMajor = 0;
+var inApp = false;
+
+function $(id){ return document.getElementById(id); }
+function has(name){
+  return !!(window.Shell && typeof window.Shell[name] === 'function');
+}
+function msg(text, warn){
+  var el = $('msg');
+  el.textContent = text || '';
+  el.className = 'hint' + (warn ? ' warn' : '');
+}
+function fmtBytes(n){
+  n = Number(n) || 0;
+  if(n < 1024) return n + ' B';
+  if(n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  if(n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
+}
+
+function openFull(){
+  if(inApp){
+    if(has('openBrowser')) window.Shell.openBrowser();
+    else msg('当前 App 版本缺少打开浏览器的接口，请直接手动打开浏览器', true);
+    return;
+  }
+  if(chromeMajor > 0 && chromeMajor < 87){
+    msg('当前浏览器低于 Chromium 87，请先更新 Chrome 再打开完整界面', true);
+    return;
+  }
+  location.href = '/';
+}
+
+function doImport(){
+  if(!inApp){ msg('导入扩展需要在 App 内操作', true); return; }
+  if(!has('pickZip')){ msg('当前 App 版本不支持导入', true); return; }
+  window.Shell.pickZip();
+}
+
+function doMount(){
+  if(!inApp){ msg('添加挂载目录需要在 App 内操作', true); return; }
+  if(!has('pickMount')){ msg('当前 App 版本不支持目录授权', true); return; }
+  window.Shell.pickMount();
+}
+
+function doRestart(){
+  if(!inApp){ msg('重启内核需要在 App 内操作', true); return; }
+  if(!has('restartKernel')){ msg('当前 App 版本不支持重启', true); return; }
+  if(!confirm('重启会中断当前浏览器页面，确定继续？')) return;
+  msg('正在重启内核…');
+  window.Shell.restartKernel();
+}
+
+function doClearCache(){
+  if(!inApp){ msg('清理 App WebView 缓存需要在 App 内操作', true); return; }
+  if(!has('clearWebCache')){ msg('当前 App 版本不支持清理缓存', true); return; }
+  if(!confirm('只清理 App 内 WebView 缓存，不影响浏览器缓存；清理后 App 页面会重新加载。继续？')) return;
+  msg('正在清理…');
+  window.Shell.clearWebCache();
+}
+
+function refresh(){
+  var x = new XMLHttpRequest();
+  x.open('GET', '/api/state', true);
+  x.onreadystatechange = function(){
+    if(x.readyState !== 4) return;
+    if(x.status !== 200){ $('status').textContent = '状态读取失败（HTTP ' + x.status + '）'; return; }
+    try{
+      var d = JSON.parse(x.responseText);
+      var st = d.stats || {};
+      var po = d.ports || {};
+      $('status').textContent =
+        '内核  ' + (d.kernel || '?') + '\n' +
+        'Python ' + (d.py || '?') + '\n' +
+        '扩展  ' + (st.total || 0) + ' 个，运行 ' + (st.running || 0) + ' 个\n' +
+        '任务  ' + (d.tasks || 0) + ' 个\n' +
+        '端口  ' + (po.used || 0) + ' 已用 / ' + (po.hi ? (po.hi - po.lo + 1) : '?') + ' 个\n' +
+        '运行  ' + (d.uptime || 0) + ' 秒';
+    }catch(e){
+      $('status').textContent = '状态解析失败';
+    }
+  };
+  x.send();
+}
+
+window.__importResult = function(d){
+  if(!d) return;
+  if(d.ok) msg(d.message || '导入成功；浏览器页面刷新后可见');
+  else msg('导入失败：' + (d.error || '未知原因'), true);
+  refresh();
+};
+
+window.__mountResult = function(d){
+  if(!d) return;
+  if(d.ok) msg('已挂载：' + (d.name || '文件夹') + '；浏览器页面刷新后可见');
+  else msg('挂载失败：' + (d.error || '未知原因'), true);
+  refresh();
+};
+
+window.__webCacheCleared = function(d){
+  if(d) msg('已清理 App WebView 缓存，释放 ' + fmtBytes(d.freed));
+};
+
+(function(){
+  var ua = navigator.userAgent || '';
+  var m = /Chrome\/(\d+)/.exec(ua);
+  chromeMajor = m ? parseInt(m[1], 10) : 0;
+  inApp = !!(window.Shell && (window.Shell.pickZip || window.Shell.openBrowser));
+
+  $('wv').textContent = chromeMajor ? ('Chromium ' + chromeMajor) : '未知版本';
+  if(inApp){
+    $('openBtn').textContent = '用浏览器打开';
+    $('openHint').textContent = '任意 Chromium 87+ 浏览器即可，版本越新越好。';
+  }else if(chromeMajor > 0 && chromeMajor < 87){
+    $('openBtn').disabled = true;
+    $('openBtn').textContent = '浏览器版本过低';
+    $('openHint').className = 'hint warn';
+    $('openHint').textContent = '当前浏览器低于 Chromium 87，无法运行完整界面，请先更新 Chrome。';
+  }else{
+    $('openBtn').textContent = '进入完整界面';
+    $('openHint').textContent = '当前已经在浏览器中。';
+  }
+
+  refresh();
+  setInterval(refresh, 5000);
+})();
+</script>
+</body></html>

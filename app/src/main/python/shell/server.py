@@ -9,6 +9,7 @@
 
 import json
 import mimetypes
+import re
 import traceback
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
@@ -27,6 +28,10 @@ NO_STORE = {
     "Pragma": "no-cache",
     "Expires": "0",
 }
+
+# 完整界面用到 CSS inset（Chromium 87）和 flex gap（84），低于 87 只给
+# /lite 降级页：原生专属操作留在 App 内，其余交给外部浏览器。
+MIN_FULL_MAJOR = 87
 
 # 不作为静态资源暴露的东西。data/ 是扩展的私有存储，源码也不该被前端读到——
 # 所有扩展页共享同一个 origin，谁都能 fetch 别人的路径。
@@ -68,7 +73,9 @@ def dispatch(method: str, raw_path: str, query: str, body: bytes, headers) -> Re
 
     try:
         if not parts:
-            return _index()
+            return _index(headers)
+        if parts[0] == "lite":
+            return _lite()
         if parts[0] == "api":
             return _api(method, parts[1:], qs, body, headers)
         if parts[0] == "ext":
@@ -90,7 +97,32 @@ def dispatch(method: str, raw_path: str, query: str, body: bytes, headers) -> Re
         )
 
 
-def _index() -> Response:
+def _chrome_major(headers) -> int:
+    """从 UA 取 Chromium 主版本；取不到按 0 处理（测试 / curl 走完整页）。"""
+    try:
+        ua = headers.get("User-Agent", "") if headers else ""
+    except Exception:
+        ua = ""
+    m = re.search(r"Chrome/(\d+)", ua or "")
+    return int(m.group(1)) if m else 0
+
+
+def _lite() -> Response:
+    return Response(200, views.lite_page(), "text/html; charset=utf-8", NO_STORE)
+
+
+def _index(headers=None) -> Response:
+    major = _chrome_major(headers)
+    if major and major < MIN_FULL_MAJOR:
+        # 用重定向而不是直接返回：App 侧要靠 /lite 这个 URL 记住降级状态，
+        # 这样通知/扩展入口才会改走外部浏览器，而不是把扩展页塞进旧内核。
+        return Response(
+            302,
+            "",
+            "text/plain; charset=utf-8",
+            dict(NO_STORE, Location="/lite"),
+        )
+
     k = kernel()
     from . import theme
 
