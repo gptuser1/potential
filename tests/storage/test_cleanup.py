@@ -1,4 +1,4 @@
-"""B3.5 存储管理：沙箱端到端测试。
+"""存储管理与清理：沙箱端到端测试。
 
 覆盖：统计口径、四类清理、删除扩展的保留/不保留、临时目录、HTTP API、页面渲染。
 """
@@ -12,7 +12,7 @@ import time
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 ASSETS = Path(os.environ.get("ASSETS", ROOT / "tests/fixtures/extensions"))
 sys.path.insert(0, str(SRC))

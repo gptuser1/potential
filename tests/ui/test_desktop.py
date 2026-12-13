@@ -1,8 +1,8 @@
-"""B5 桌面：布局、卡片、图标、深链的沙箱测试。
+"""桌面：布局、卡片、图标、深链的沙箱测试。
 
 跑法：
-    python3 test_b5.py
-    SRC=/解包目录 ASSETS=/解包目录/builtin python3 test_b5.py   # 验证打包后的 pyc
+    python3 tests/ui/test_desktop.py
+    SRC=/解包目录 ASSETS=/解包目录/builtin python3 tests/ui/test_desktop.py   # 验证打包后的 pyc
 
 本地默认使用 tests/fixtures/extensions 下的夹具，不再依赖 APK 内置扩展。
 """
@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 ASSETS = Path(os.environ.get("ASSETS", ROOT / "tests/fixtures/extensions"))
 sys.path.insert(0, str(SRC))

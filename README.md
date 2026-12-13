@@ -63,10 +63,10 @@ Sandbox tests drive the kernel through `server.dispatch` and do not require an A
 
 ```bash
 python3 -m pip install requests
-for t in tests/test_*.py; do python3 "$t" || exit 1; done
+python3 tests/run.py
 ```
 
-All scripts returning 0 indicates a successful run; any failure stops the loop with a non-zero exit code.
+Suites live under `tests/runtime`, `tests/storage`, `tests/delivery` and `tests/ui`; pass a scope name (`python3 tests/run.py storage`) to run one group. All suites returning 0 indicates a successful run.
 
 ## License
 

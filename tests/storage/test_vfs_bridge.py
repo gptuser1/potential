@@ -1,8 +1,8 @@
 """内核级 vfs 路径桥：虚拟路径透明化与真实路径透传的沙箱测试。
 
 跑法：
-    python3 test_vfsbridge.py
-    SRC=/解包目录 python3 test_vfsbridge.py
+    python3 tests/storage/test_vfs_bridge.py
+    SRC=/解包目录 python3 tests/storage/test_vfs_bridge.py
 """
 import builtins
 import io
@@ -12,7 +12,7 @@ import tempfile
 import shutil
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 sys.path.insert(0, str(SRC))
 

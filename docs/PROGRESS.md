@@ -223,7 +223,7 @@
 | 仓库 | 55 项 | 配置持久化、线路选择、镜像候选与非法配置、清单缓存、越界项跳过、按需下载、更新保留数据、缺文件失败不落盘、API 错误码 | 待真机 |
 | 挂载卷 | 52 项 | 路径防线、FS 同构、只读/可写、卷名约束、默认只读、重名后缀、重命名、add_json | 待真机 |
 | 主题 | 30 项 | 主题包扫描、CSS 注入、非法主题回退 | 待真机 |
-| **合计** | **572 项** | `tests/test_b35.py` / `test_b4.py` / `test_b5.py` / `test_b6.py` / `test_b7.py` / `test_repo.py` / `test_mount.py` / `test_theme.py` | |
+| **合计** | **572 项** | 按 scope 分在 `tests/runtime/` `tests/storage/` `tests/delivery/` `tests/ui/`，统一入口 `python3 tests/run.py` | |
 
 补充验证：
 

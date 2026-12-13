@@ -7,7 +7,7 @@
   * os.remove(目录) / os.rmdir(非空) 静默递归删，偏离原生语义
 
 跑法：
-    python3 tests/test_vfsbridge_p0p2.py
+    python3 tests/storage/test_vfs_paths.py
 """
 import builtins
 import errno
@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 sys.path.insert(0, str(SRC))
 

@@ -1,8 +1,8 @@
 """桌面主题包：manifest 类型、CSS 清洗、收集、注入、设置校验的沙箱测试。
 
 跑法：
-    python3 test_theme.py
-    SRC=/解包目录 python3 test_theme.py
+    python3 tests/ui/test_theme.py
+    SRC=/解包目录 python3 tests/ui/test_theme.py
 """
 import json
 import os
@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 ASSETS = Path(os.environ.get("ASSETS", ROOT / "tests/fixtures/extensions"))
 sys.path.insert(0, str(SRC))

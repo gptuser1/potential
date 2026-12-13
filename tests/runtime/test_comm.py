@@ -1,6 +1,6 @@
-"""B4 通信三层：沙箱端到端测试。
+"""扩展间通信：shared / bus / service 的沙箱端到端测试。
 
-Store 前缀与持久化、Bus 通配与异常隔离、Service 调用与撤销、
+shared 前缀与持久化、Bus 通配与异常隔离、Service 调用与撤销、
 两个示例扩展的完整链路、拓扑 API、与存储清理的联动。
 """
 import json
@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 ASSETS = Path(os.environ.get("ASSETS", ROOT / "tests/fixtures/extensions"))
 sys.path.insert(0, str(SRC))

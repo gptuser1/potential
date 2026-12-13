@@ -1,8 +1,8 @@
-"""B6 管理与投放：设置开关、管理操作、新建、编辑器、全量备份恢复。
+"""管理面：设置开关、管理操作、新建扩展、编辑器、全量备份恢复。
 
 跑法：
-    python3 test_b6.py
-    SRC=/解包目录 python3 test_b6.py
+    python3 tests/runtime/test_manage.py
+    SRC=/解包目录 python3 tests/runtime/test_manage.py
 """
 import io
 import json
@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 sys.path.insert(0, str(SRC))
 

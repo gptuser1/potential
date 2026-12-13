@@ -1,7 +1,7 @@
 """远端仓库：配置、镜像候选、清单、按需下载、安装与更新。
 
 跑法：
-    python3 test_repo.py
+    python3 tests/delivery/test_repo.py
 """
 import json
 import os
@@ -13,7 +13,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 sys.path.insert(0, str(SRC))
 

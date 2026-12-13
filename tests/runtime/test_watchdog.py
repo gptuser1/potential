@@ -1,8 +1,8 @@
-"""B7 稳定性：看门狗、缓存口径、no-store，以及 Kotlin 侧的静态接线。
+"""稳定性：看门狗、缓存口径、no-store，以及 Kotlin 侧的静态接线。
 
 跑法：
-    python3 test_b7.py
-    SRC=/解包目录 python3 test_b7.py
+    python3 tests/runtime/test_watchdog.py
+    SRC=/解包目录 python3 tests/runtime/test_watchdog.py
 
 看门狗真正能验证的是「Python 侧能否中断并摘掉扩展」；启动图、进程重启、
 WebView 缓存清理依赖 Android 运行时，这里用源码静态断言守住接线，
@@ -16,7 +16,7 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 sys.path.insert(0, str(SRC))
 

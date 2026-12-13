@@ -113,16 +113,7 @@ jobs:
           cp ci/debug.keystore "$HOME/.android/debug.keystore"
 
       - name: Run sandbox tests
-        run: |
-          python tests/test_b35.py
-          python tests/test_b4.py
-          python tests/test_b5.py
-          python tests/test_b6.py
-          python tests/test_b7.py
-          python tests/test_repo.py
-          python tests/test_theme.py
-          python tests/test_mount.py
-          python tests/test_pkgmgr.py
+        run: python tests/run.py
 
       - name: Build debug APK
         env:
@@ -200,7 +191,7 @@ jobs:
 
           - Version: ${VERSION} (versionCode ${CODE})
           - Commit: ${GITHUB_SHA}
-          - Tests: sandbox suites test_b35 / test_b4 / test_b5 / test_b6 / test_b7 / test_repo / test_theme / test_mount / test_pkgmgr passed
+          - Tests: sandbox suites runtime / storage / delivery / ui passed
           - Signature: shared debug keystore, installable over previous builds
           - Verify with the accompanying .sha256 file
           EOF

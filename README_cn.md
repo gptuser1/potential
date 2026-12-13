@@ -67,10 +67,10 @@ python3 tools/dev_server.py
 
 ```bash
 python3 -m pip install requests
-for t in tests/test_*.py; do python3 "$t" || exit 1; done
+python3 tests/run.py
 ```
 
-全部脚本返回 0 表示测试通过；任一脚本失败时立即终止并返回非零退出码。
+用例按 scope 分在 `tests/runtime`、`tests/storage`、`tests/delivery`、`tests/ui` 四个目录，传 scope 名（如 `python3 tests/run.py storage`）只跑其中一组。全部返回 0 表示测试通过。
 
 ## License
 

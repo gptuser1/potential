@@ -5,7 +5,7 @@
 接线另用桩 bridge 验证（真机无 Android 环境）。
 
 跑法：
-    python3 tests/test_vfs_stream.py
+    python3 tests/storage/test_vfs_stream.py
 """
 import json
 import os
@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 sys.path.insert(0, str(SRC))
 

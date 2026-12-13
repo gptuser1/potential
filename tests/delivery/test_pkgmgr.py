@@ -2,8 +2,8 @@
 原生库预加载、只读、状态机。真机 pip/dlopen 路径靠 APK 内诊断接口验证。
 
 跑法：
-    python3 test_pkgmgr.py
-    SRC=/解包目录 python3 test_pkgmgr.py
+    python3 tests/delivery/test_pkgmgr.py
+    SRC=/解包目录 python3 tests/delivery/test_pkgmgr.py
 """
 import json
 import os
@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("SRC", ROOT / "app/src/main/python"))
 sys.path.insert(0, str(SRC))
 
