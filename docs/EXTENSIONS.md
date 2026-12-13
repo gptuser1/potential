@@ -1,6 +1,9 @@
 # Potential 扩展开发指南
 
-适用版本：**0.7.3**（内核 `KERNEL_VERSION = 0.7.3`）
+> 状态：现行 · 最后核对：2026-12-13
+
+本手册跟随 `main` 的 `ctx` 接口，不锁定版本号：版本由构建注入，口径见
+[STATUS.md](STATUS.md)。文档与代码不一致时以代码为准。
 
 > 面向 AI coding agent 的精简版手顺在扩展仓库根目录：
 > [potential-extensions/AGENTS.md](https://github.com/gptuser1/potential-extensions/blob/main/AGENTS.md)。

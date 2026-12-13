@@ -115,6 +115,9 @@ jobs:
       - name: Run sandbox tests
         run: python tests/run.py
 
+      - name: Check docs
+        run: python tools/check_docs.py
+
       - name: Build debug APK
         env:
           VERSION_CODE: ${{ env.VERSION_CODE }}

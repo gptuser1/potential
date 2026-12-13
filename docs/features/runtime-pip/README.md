@@ -2,9 +2,11 @@
 
 > 调研对象：QPython 3.0.0（`qpython-android/qpython`，commit `eb98f7f`）
 > 补充来源：Chaquopy wheel 仓库、Py Extra Wheels
-> 对照项目：Potential 0.7.3（Chaquopy 17.2.0 / CPython 3.10 / arm64-v8a）
+> 调研基线：0.7.3（Chaquopy 17.2.0 / CPython 3.10 / arm64-v8a）
 > 日期：2026-11-30
-> 状态：运行时 pip 已接入（0.8.0，实验性），真机待验；§13 记录 numpy 导入问题的根因与修复
+> 状态：现行 · 最后核对：2026-12-13
+>
+> 运行时 pip 已接入（实验性），真机待验；§13 记录 numpy 导入问题的根因与修复
 
 ---
 

@@ -1,26 +1,27 @@
 # 文档索引
 
-Potential 的文档分两层：`docs/` 放项目整体文档，`docs/features/<feature>/` 放单个特性的
-独立文档。本页是唯一索引。
+> 状态：现行 · 最后核对：2026-12-13
 
-## 整体文档
+`docs/` 是项目文档的唯一入口。每篇文档只有一个主题，不互相镜像内容。
 
-| 文档 | 定位 |
-|---|---|
-| [PHILOSOPHY.md](PHILOSOPHY.md) | 设计哲学：缘起、主线、架构取舍、业界参照 |
-| [SPEC.md](SPEC.md) | 需求规格（唯一事实来源，FR / NFR / TC） |
-| [EXTENSIONS.md](EXTENSIONS.md) | 扩展开发完整参考：清单、ctx 全部接口、网页、发布 |
-| [PROGRESS.md](PROGRESS.md) | 进度台账：批次状态、验证记录、下一步 |
+| 文档 | 定位 | 读者 |
+|---|---|---|
+| [SPEC.md](SPEC.md) | 需求规格：FR / NFR / TC，需求的事实来源 | 要改需求的人 |
+| [EXTENSIONS.md](EXTENSIONS.md) | 扩展开发手册：manifest、`ctx` 全部接口、网页、发布 | 要写扩展的人 |
+| [PHILOSOPHY.md](PHILOSOPHY.md) | 设计取舍：为什么是现在这样 | 要改架构的人 |
+| [STATUS.md](STATUS.md) | 当前状态、待办、真机待验清单 | 想知道「到哪一步了」的人 |
+| [CHANGELOG.md](CHANGELOG.md) | 按时间记录用户可感知的变更 | 想知道「最近改了什么」的人 |
 
-## 特性文档（docs/features/）
+## 特性文档
 
 | 特性 | 文档 | 状态 |
 |---|---|---|
 | 运行时 pip | [features/runtime-pip/README.md](features/runtime-pip/README.md) | 实验性，真机待验 |
-| 桌面主题包 | [features/themes/README.md](features/themes/README.md) | 可用，示例见扩展仓 `theme-midnight/` |
+| 桌面主题包 | [features/themes/README.md](features/themes/README.md) | 可用 |
 
-## 未独立成档的能力
+## 收录规则
 
-挂载卷（`ctx.mount`）、通信三层（Store / Bus / Service）、备份恢复、远端扩展仓库等
-暂以章节形式收录在 [EXTENSIONS.md](EXTENSIONS.md) 与 [SPEC.md](SPEC.md)，
-待内容长到值得拆分时再移入 `features/`。
+1. `docs/` 下每个 `.md` 必须在本页出现一次，漏收录由 `tools/check_docs.py` 判定失败。
+2. 每篇文档顶部有状态行：`> 状态：现行 · 最后核对：YYYY-MM-DD`；归档文档标 `归档`，不进上表。
+3. 文档里出现的仓库路径、workflow 名与 `ctx.*` 名称必须真实存在，同一脚本校验。
+4. 能力说明集中在 EXTENSIONS.md；只有长到需要单独讲实现时，才拆进 `docs/features/`。
