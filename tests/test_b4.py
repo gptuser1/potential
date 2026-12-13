@@ -250,11 +250,11 @@ s2 = json.loads(server.dispatch("GET", "/ext/counter/api/state", "", b"", {}).bo
 eq("再发一次变 2", s2["total"], 2)
 eq("Service 问到 pulse 的发送数", (s2.get("service") or {}).get("sent"), 2)
 check("Service 返回的不是 store 旧值", (s2.get("service") or {}).get("last", {}).get("n") == 2, s2.get("service"))
-eq("counter 的键在自己前缀下", k.get("counter").ctx.store.get("counter.total"), 2)
-eq("pulse 能读 counter 的键", k.get("pulse").ctx.store.get("counter.total"), 2)
+eq("counter 的键在自己前缀下", k.get("counter").ctx.shared.get("counter.total"), 2)
+eq("pulse 能读 counter 的键", k.get("pulse").ctx.shared.get("counter.total"), 2)
 
 try:
-    k.get("counter").ctx.store.set("pulse.hacked", 1)
+    k.get("counter").ctx.shared.set("pulse.hacked", 1)
     check("扩展不能改别人的前缀", False)
 except PermissionError:
     check("扩展不能改别人的前缀", True)
@@ -282,7 +282,7 @@ t = json.loads(server.dispatch("GET", "/api/topology", "", b"", {}).body)
 check("订阅随卸载消失", not any(x["pattern"] == "demo.*" for x in t["subscriptions"]), t["subscriptions"])
 resp = server.dispatch("POST", "/ext/pulse/api/fire", "", b"", {})
 eq("没人听时 listeners=0", json.loads(resp.body)["listeners"], 0)
-eq("卸载不删 store 数据", k.get("pulse").ctx.store.get("counter.total"), 2)
+eq("卸载不删 store 数据", k.get("pulse").ctx.shared.get("counter.total"), 2)
 k.load("counter")
 time.sleep(0.1)
 check("重新加载后订阅回来", any(x["pattern"] == "demo.*" for x in json.loads(server.dispatch("GET", "/api/topology", "", b"", {}).body)["subscriptions"]))
@@ -292,7 +292,7 @@ k.load("lab")
 
 def svc_provide():
     ctx = k.get("pulse").ctx
-    ctx.service.provide("pulse.info", {"last": lambda: ctx.store.get("pulse.last")})
+    ctx.service.provide("pulse.info", {"last": lambda: ctx.shared.get("pulse.last")})
     ctx.route.get("/via-service", lambda: {"ok": True, **ctx.use("pulse.info").last()})
 
 # 通过重新加载 pulse 让 setup 里注册新服务不现实（setup 是固定的），

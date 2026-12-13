@@ -191,7 +191,7 @@ plugins/ledger/
 
 | 层 | 语义 | 持久化 | 时序 | API |
 |---|---|---|---|---|
-| **Store** | 有状态的键值 | 是 | 读到当前值 | `ctx.store.get/set/delete` |
+| **Shared** | 有状态的键值 | 是 | 读到当前值 | `ctx.shared.get/set/delete` |
 | **Bus** | 无状态事件 | 否 | 仅通知当前订阅者 | `ctx.bus.publish/on` |
 | **Service** | 可调用的能力 | 否 | 同步，有返回值 | `ctx.service(name)` 注册 / `ctx.use(name)` 获取 |
 
@@ -216,7 +216,7 @@ plugins/ledger/
 | `ctx.kv` | 私有键值（JSON 值） | P0 | 内置 |
 | `ctx.db` | 私有 SQLite，扩展自建表 | P0 | 内置 |
 | `ctx.fs` | 私有文件目录 | P0 | 内置 |
-| `ctx.store` | 跨扩展共享键值 | P0 | `store` |
+| `ctx.shared` | 跨扩展共享键值 | P0 | `shared` |
 | `ctx.bus` | 事件发布订阅 | P0 | `bus` |
 | `ctx.service` | 注册服务 / 调用他人服务 | P0 | `service` |
 | `ctx.route` | 注册 HTTP 路由（`/ext/<id>/api/...`） | P0 | 内置 |
@@ -328,7 +328,7 @@ WebView 由系统提供，不随 APK 打包。App 只使用 `android.webkit.WebV
 
 **存储隔离问题**：所有扩展页共享同一 origin（`127.0.0.1:8765`），因此共用 localStorage / Cookie / IndexedDB。采取双重对策：
 
-1. 约定：扩展前端**不得**用 localStorage 存业务状态，一律走 `ctx.store`；localStorage 仅允许存 UI 临时态，且 key 必须带 `<ext-id>.` 前缀
+1. 约定：扩展前端**不得**用 localStorage 存业务状态，一律走 `ctx.shared`；localStorage 仅允许存 UI 临时态，且 key 必须带 `<ext-id>.` 前缀
 2. 兜底：加载时校验越界 key，卸载扩展时清理其前缀下的全部条目
 
 **缓存分层**（对应 FR-9.8 的清理范围）：
@@ -460,7 +460,7 @@ v1 不实现 AI 通道（Q6 已关闭）。但"把代码放进手机、改坏了
 | TC-15 | 快捷方式的 `path` 是页面路径，但扩展页面都在 `web/` 下，历史写法又带 `web/` 前缀 | 静态解析先按扩展根目录找，找不到再试 `web/<path>`；递归、`data/`、`.py` 仍然拦 |
 | TC-16 | 桌面 WebView 常驻不重载，从扩展返回时 `pageshow` 不触发，状态是旧的 | 宿主在切回桌面时调 `window.__onShow()`，由页面自己决定刷新什么 |
 | TC-17 | 「禁用」必须跨重启生效，且不能被一次页面访问惰性拉起 | 禁用列表存 `files/settings.json`；`loader.load` / `restore` 都先查设置；总开关关闭时保存运行快照，再逐个下线 |
-| TC-18 | 全量恢复会替换 `plugins/`、`extdata/`、`store.db`、桌面与设置；Store 连接握着旧 inode 时替换数据库会写进已删除文件 | 恢复前先 `unload` 全部扩展并关闭 Store 连接，替换后重新 init；恢复是整份替换而非合并 |
+| TC-18 | 全量恢复会替换 `plugins/`、`extdata/`、`store.db`、桌面与设置；Shared 连接握着旧 inode 时替换数据库会写进已删除文件 | 恢复前先 `unload` 全部扩展并关闭 Shared 连接，替换后重新 init；恢复是整份替换而非合并 |
 
 **预置库清单（v1）**
 

@@ -59,7 +59,7 @@
 | 层 | 组成 | 职责 |
 |---|---|---|
 | **宿主层**（Kotlin） | WebView 容器、状态栏、Chaquopy Python 运行时 | 提供画布与运行环境 |
-| **内核层**（Python） | `server` HTTP 内核、`loader` 装载、`manifest` 校验、`ctx` 扩展上下文、`bus`/`store`/`service` 通信三层、`desktop` 布局、`settings`、`repo` 仓库、`theme` 主题、`backup` | 调度 + 沙箱 + 渲染壳 + 总线 |
+| **内核层**（Python） | `server` HTTP 内核、`loader` 装载、`manifest` 校验、`ctx` 扩展上下文、`bus`/`shared`/`service` 通信三层、`desktop` 布局、`settings`、`repo` 仓库、`theme` 主题、`backup` | 调度 + 沙箱 + 渲染壳 + 总线 |
 | **扩展层** | 每个扩展独立目录 + 独立 WebView，`ctx.http` / Bridge / KV | 全部用户功能与主题 |
 | **分发层** | Git 仓库 + jsDelivr CDN + GitHub Actions 构建 Release | 热插拔安装、构建 APK |
 
@@ -79,7 +79,7 @@
 |---|---|
 | 一段 script = 一个服务 | 一个扩展（`main.py` + `web/`） |
 | `fetch` 路由 | 本地 HTTP 内核路由 `/ext/<id>/...` |
-| 绑定（KV / D1） | `ctx.kv` / `ctx.store` / `ctx.bus` |
+| 绑定（KV / D1） | `ctx.kv` / `ctx.shared` / `ctx.bus` |
 | 云端部署 | Git 仓库 + jsDelivr，装扩展即「部署」 |
 | （无 GUI） | WebView 桌面 + 主题外挂 ← 自己补上的部分 |
 

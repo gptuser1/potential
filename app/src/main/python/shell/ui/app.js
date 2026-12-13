@@ -1654,7 +1654,7 @@ const WZ_PERMS = [
   ['notify', '通知', 'ctx.notify 发送系统通知'],
   ['task', '定时任务', 'ctx.task 定时或周期执行'],
   ['port', '端口', 'ctx.port 申请 31001–31999'],
-  ['store', '共享 KV', 'ctx.store 跨扩展读写'],
+  ['shared', '共享 KV', 'ctx.shared 跨扩展读写'],
   ['bus', '事件总线', 'ctx.bus 发布 / 订阅事件'],
   ['service', '服务调用', 'ctx.service 提供同步调用'],
   ['storage', '挂载卷', 'ctx.mount 访问用户授权的文件夹'],

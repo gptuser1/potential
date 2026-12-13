@@ -1,4 +1,7 @@
-"""跨扩展键值（Store）。一个 SQLite 表，key 全局唯一。
+"""跨扩展共享键值，对外叫 ctx.shared。一个 SQLite 表，key 全局唯一。
+
+名字不叫 store：它只说了「存」，没说出唯一的差异点——别的扩展能读。
+bus 发事件、service 要结果、shared 留状态，三者各占一个维度。
 
 为什么用 SQLite 而不是 kv 那种 JSON：这是唯一会被多个扩展同时写的地方。
 两个扩展同一秒 set 不同的 key，JSON 的读-改-写会丢一个；SQLite 的
@@ -194,7 +197,7 @@ class Store:
 
 
 class StoreAPI:
-    """扩展看到的 store。写入被锁在自己的前缀里。
+    """扩展看到的 ctx.shared。写入被锁在自己的前缀里。
 
     只读别人是故意的：共享状态的价值就在于 B 能读到 A 写的值。真正要防的是
     「B 悄悄改掉 A 的数据」——那会让故障定位变成猜谜。

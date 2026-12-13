@@ -1,7 +1,7 @@
 """扩展在 setup(ctx) 里看到的对象。
 
 B3 把能力面铺开：kv / fs / db / http / notify / task / port / route。
-B4 加了通信三层：store（有状态共享）/ bus（事件）/ service（调用）。
+B4 加了通信三层：shared（有状态共享）/ bus（事件）/ service（调用）。
 B5 把命名卷收进 ctx.vfs：一棵以 / 为根的目录树，根下的目录项就是各卷。
 扩展统一用 ctx.vfs 访问文件；ctx.mount 只作为卷注册表留给管理面。
 
@@ -190,9 +190,9 @@ class Ctx:
         self.mount = self._gate(perms, "storage", lambda: MountAPI())
         self.vfs = self._gate(perms, "storage", lambda: vfs_mod.get())
 
-        # 通信三层。store 有状态，bus 无状态，service 同步调用。
-        self.store = self._gate(
-            perms, "store", lambda: store_mod.StoreAPI(ext, store_mod.get())
+        # 通信三层。shared 有状态（跨扩展共享），bus 无状态，service 同步调用。
+        self.shared = self._gate(
+            perms, "shared", lambda: store_mod.StoreAPI(ext, store_mod.get())
         )
         self.bus = self._gate(
             perms, "bus", lambda: bus_mod.BusAPI(ext, bus_mod.get())

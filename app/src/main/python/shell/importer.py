@@ -396,7 +396,7 @@ fetch('api/info').then(r => r.json()).then(d =>
 </script>
 </body></html>"""
 
-PERMS = ("net", "notify", "task", "port", "store", "bus", "service")
+PERMS = ("net", "notify", "task", "port", "shared", "bus", "service")
 MAX_DESC = 200
 
 

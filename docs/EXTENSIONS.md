@@ -282,7 +282,7 @@ def teardown(ctx=None):
 
 ### 3.5 不要直接 import 别的扩展
 
-扩展之间用 `ctx.store`（共享状态）、`ctx.bus`（事件）、`ctx.service`（同步调用）通信。直接 `import other` 会把两个扩展的加载顺序、卸载和版本绑死。
+扩展之间用 `ctx.shared`（共享状态）、`ctx.bus`（事件）、`ctx.service`（同步调用）通信。直接 `import other` 会把两个扩展的加载顺序、卸载和版本绑死。
 
 ---
 
@@ -309,7 +309,7 @@ def teardown(ctx=None):
 | 编辑器单文件 | 512 KB |
 | `ctx.fs` 整块 `read_bytes` | 64 MB（大文件用 `open_stream` 分块读，无此限制） |
 | `ctx.kv` 整份 | 4 MB |
-| `ctx.store` 单值 | 256 KB，key 最长 200 字符 |
+| `ctx.shared` 单值 | 256 KB，key 最长 200 字符 |
 | 请求体 | 40 MB |
 | 定时任务并发 | 4 个线程 |
 | 一次扩展调用 | 5 秒（看门狗） |
@@ -339,7 +339,7 @@ def teardown(ctx=None):
 | `ctx.notify` | 通知（需 `notify`），见 5.6 |
 | `ctx.task` | 定时任务（需 `task`），见 5.7 |
 | `ctx.port` | 端口申请（需 `port`），见 5.8 |
-| `ctx.store` | 跨扩展 KV（需 `store`），见 5.10 |
+| `ctx.shared` | 跨扩展 KV（需 `shared`），见 5.10 |
 | `ctx.bus` | 事件总线（需 `bus`），见 5.11 |
 | `ctx.service` / `ctx.use` | 跨扩展同步调用（需 `service`），见 5.12 |
 | `ctx.mount` | 命名挂载卷（需 `storage`），见 5.14 |
@@ -588,24 +588,24 @@ def upload(request):
 
 同一个 method + path 重复注册时，先注册的优先。
 
-### 5.10 ctx.store：跨扩展共享 KV
+### 5.10 ctx.shared：跨扩展共享 KV
 
-需要 `"permissions": ["store"]`。全局一个 SQLite 表，值存 JSON。
+需要 `"permissions": ["shared"]`。全局一个 SQLite 表，值存 JSON。
 
 写和删只能操作自己的前缀 `<id>.`；读不限。
 
 ```python
-ctx.store.set("notes.last", {"id": 3})     # 实际 key 是 notes.last
-ctx.store.get("notes.last")
-ctx.store.get("other.total", 0)            # 可以读别人的
-ctx.store.has("other.total")
-ctx.store.delete("notes.last")
+ctx.shared.set("notes.last", {"id": 3})     # 实际 key 是 notes.last
+ctx.shared.get("notes.last")
+ctx.shared.get("other.total", 0)            # 可以读别人的
+ctx.shared.has("other.total")
+ctx.shared.delete("notes.last")
 
-ctx.store.keys()                           # 所有 key
-ctx.store.keys("notes.")                   # 按前缀
-ctx.store.items("notes.")
-ctx.store.mine()                           # 自己前缀下的所有键值
-ctx.store.prefix                           # "notes."
+ctx.shared.keys()                           # 所有 key
+ctx.shared.keys("notes.")                   # 按前缀
+ctx.shared.items("notes.")
+ctx.shared.mine()                           # 自己前缀下的所有键值
+ctx.shared.prefix                           # "notes."
 ```
 
 限制：单值 JSON 后不超过 256 KB；key 最长 200 字符，不能有首尾空白或控制字符。
@@ -684,7 +684,7 @@ service 一节，字段固定。注意触发条件是「提供」而非「声明
 ## service: <名字>
 - 方法：<name>(参数: 类型, ...) -> 返回值类型
 - 权限：service
-- 副作用：是否写 store / 发 bus / 落 fs
+- 副作用：是否写 shared / 发 bus / 落 fs
 - 失败：抛异常还是返回 {ok:false, error}
 - 示例：ctx.use("<名字>").<method>(...)
 - 稳定性：实验 / 稳定
@@ -853,7 +853,7 @@ async function api(path, opt = {}) {
 | `notify` | `ctx.notify` | 同上 |
 | `task` | `ctx.task` | 同上 |
 | `port` | `ctx.port` | 同上 |
-| `store` | `ctx.store` | 同上 |
+| `shared` | `ctx.shared` | 同上 |
 | `bus` | `ctx.bus` | 同上 |
 | `service` | `ctx.service` / `ctx.use` | 同上 |
 | `storage` | `ctx.mount`（用户授权的挂载卷） | 同上 |
@@ -1060,7 +1060,7 @@ def setup(ctx):
 | 通知不出现 | 没声明 `notify`、系统通知权限被关、渠道被禁；`ctx.notify` 返回 `False` 时记日志 |
 | 定时任务不跑 | 没声明 `task`、扩展没在运行、进程被系统杀掉；前台打开 App 后检查任务列表 |
 | 改了代码没生效 | 点「重载」；重载会清 `__pycache__`，但不会清你的数据 |
-| store 写失败 | key 没以 `<id>.` 开头；这是故意的，防止覆盖别人的数据 |
+| shared 写失败 | key 没以 `<id>.` 开头；这是故意的，防止覆盖别人的数据 |
 | 服务调用报 `ServiceNotFound` | 提供方未加载或服务名写错；先 `ctx.list_services()` 看清单 |
 
 ### 9.3 沙箱与真机的差异
@@ -1079,7 +1079,7 @@ def setup(ctx):
 
 1. **不暴露 Android / Java API**。扩展拿不到 Activity、Context、任意 Intent；需要系统能力的，由内核提供新接口。
 2. **不允许任意文件路径**。`ctx.fs` 只能访问自己的 `files/`，`ctx.cache` 只能访问自己的 `cache/`。
-3. **没有跨扩展 import**。用 store / bus / service，别把加载顺序绑死。
+3. **没有跨扩展 import**。用 shared / bus / service，别把加载顺序绑死。
 4. **没有持久化任务**。定时任务定义在 `setup` 里，进程被杀后不后台执行、不补跑。
 5. **没有真正的后台服务**。v1 不接 WorkManager；息屏后任务可能被 ROM 冻结。
 6. **单次调用 5 秒上限**。HTTP handler、总线回调、定时任务、卡片都受看门狗约束；长任务请拆分或异步化。
