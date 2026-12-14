@@ -256,12 +256,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun base() = "http://127.0.0.1:${PyRuntime.port}"
 
-    /** WebView 主版本；拿不到返回 0，交给服务端按 UA 再判断一次。 */
+    /** WebView 内核主版本；从 UA 的 Chrome/xx 取，和服务端、降级页显示同源。
+     *  包名 versionName 在部分设备上是 app 版本（可能 < 87），会让新内核被误判降级。
+     *  取不到返回 0，交给服务端按 UA 再判断一次。 */
     private fun currentWebViewMajor(): Int = try {
-        val v = WebView.getCurrentWebViewPackage()?.versionName ?: ""
-        Regex("^(\\d+)").find(v)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val ua = desk.settings.userAgentString ?: ""
+        Regex("Chrome/(\\d+)").find(ua)?.groupValues?.get(1)?.toIntOrNull() ?: 0
     } catch (t: Throwable) {
-        Log.w(TAG, "read WebView version failed", t)
+        Log.w(TAG, "read WebView version from UA failed", t)
         0
     }
 
