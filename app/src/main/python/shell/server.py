@@ -107,8 +107,22 @@ def _chrome_major(headers) -> int:
     return int(m.group(1)) if m else 0
 
 
+def _host_caps() -> dict:
+    from . import platform as plat
+
+    try:
+        return plat.get().shell_caps()
+    except Exception:
+        return {}
+
+
 def _lite() -> Response:
-    return Response(200, views.lite_page(), "text/html; charset=utf-8", NO_STORE)
+    return Response(
+        200,
+        views.with_host_caps(views.lite_page(), _host_caps()),
+        "text/html; charset=utf-8",
+        NO_STORE,
+    )
 
 
 def _index(headers=None) -> Response:
@@ -135,7 +149,10 @@ def _index(headers=None) -> Response:
     )
     return Response(
         200,
-        views.manage_page(_ext_payload(k), kernel_version=_ver(), theme_css=theme_css),
+        views.with_host_caps(
+            views.manage_page(_ext_payload(k), kernel_version=_ver(), theme_css=theme_css),
+            _host_caps(),
+        ),
         "text/html; charset=utf-8",
         NO_STORE,
     )

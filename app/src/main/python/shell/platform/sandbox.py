@@ -7,10 +7,10 @@
 import sys
 import time
 
-from .base import Platform
+from .base import Host
 
 
-class SandboxPlatform(Platform):
+class SandboxPlatform(Host):
 
     name = "sandbox"
 
@@ -49,3 +49,24 @@ class SandboxPlatform(Platform):
         from ..mountio import LocalDirIO
 
         return LocalDirIO(self.root)
+
+    def package_env(self) -> dict:
+        """桌面没有 Android wheel 概念：pip 用本机 tag，api 记 0。"""
+        import platform as _p
+
+        return {
+            "kind": "desktop",
+            "api": 0,
+            "abi": _p.machine(),
+            "wheel_platform": None,
+        }
+
+    def shell_caps(self) -> dict:
+        """沙箱里没有原生壳，页面按能力清单隐藏这些按钮。"""
+        return {
+            "pickZip": False,
+            "pickMount": False,
+            "restartKernel": False,
+            "clearWebCache": False,
+            "openBrowser": False,
+        }

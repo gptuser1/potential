@@ -365,12 +365,17 @@ def validate_specs(specs):
 # ---------------------------------------------------------------- 诊断
 
 
+def _env() -> dict:
+    """运行时包环境一律问宿主，模块里不再写死 android_*_arm64_v8a。"""
+    from . import platform
+
+    return platform.get().package_env()
+
+
 def device_api():
     """设备 Android API。沙箱取不到就用 minSdk 26。"""
     try:
-        from . import platform
-        d = platform.get().device()
-        api = int(d.get("sdk") or 0)
+        api = int(_env().get("api") or 0)
         return api if api >= 21 else 26
     except Exception:
         return 26
@@ -378,11 +383,13 @@ def device_api():
 
 def diagnose():
     """在 APK 内自检 pip 可用性。真机验证的核心接口。"""
+    env = _env()
     info = {
         "python": sys.version.split()[0],
         "platform": sys.platform,
+        "kind": env.get("kind"),
         "api": device_api(),
-        "abi": "arm64-v8a",
+        "abi": env.get("abi") or "",
         "executable": getattr(sys, "executable", ""),
         "pip": None,
         "pip_error": "",
@@ -402,7 +409,7 @@ def diagnose():
         ver = version_info_to_nodot(sys.version_info)
         tags = get_supported(
             version=ver,
-            platforms=[f"android_{info['api']}_arm64_v8a"],
+            platforms=[env.get("wheel_platform") or f"android_{info['api']}_arm64_v8a"],
             impl="cp",
             abis=[f"cp{ver}"],
         )
@@ -422,7 +429,15 @@ def _real_runner(specs, target, api, logfh):
 
     关键：pip.main 结束会 sys.exit，必须捕获 SystemExit。
     stdout/stderr 重定向到日志，避免污染内核。
+
+    --platform / --abi / --python-version 全部按宿主声明来：桌面宿主没有
+    Android wheel 概念，直接拒绝，而不是拼一个假的 android_* tag 去下载。
     """
+    env = _env()
+    platform_tag = env.get("wheel_platform") or ""
+    if not platform_tag:
+        return False, f"当前宿主（{env.get('kind')}）不支持运行时 pip"
+
     from pip._internal.cli.main import main as pip_main
     from pip._internal.network.session import PipSession
 
@@ -442,7 +457,7 @@ def _real_runner(specs, target, api, logfh):
             "--no-input",
             "--ignore-installed",
             "--target", str(target),
-            "--platform", f"android_{api}_arm64_v8a",
+            "--platform", platform_tag,
             "--python-version", "3.10",
             "--implementation", "cp",
             "--abi", "cp310",

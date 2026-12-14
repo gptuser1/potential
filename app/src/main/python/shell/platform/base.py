@@ -1,22 +1,20 @@
-"""平台抽象：能力层与操作系统之间唯一的缝。
+"""平台抽象：内核与操作系统之间唯一的缝。
 
-B3 的能力分两类：
+内核只通过 `Host` 问系统能力，不 import `java`、不判断设备与 ABI。
+两套实现：`AndroidHost`（Chaquopy 调 Kotlin）与 `SandboxHost`（普通 CPython）。
 
-  纯 Python —— kv / fs / db / task / port，任何有文件系统和线程的地方都能跑
-  平台相关 —— notify（要通知栏）、device（要 Build 信息）
-
-只有后一类需要这层。前一类刻意不抽象，因为它们不需要——多一层间接只会
-让「沙箱里测试」变成「测试一套假的实现」。
-
-Chaquopy 下走 AndroidPlatform，其余环境走 SandboxPlatform。这样能力层的
-单测可以在没有 Android 的机器上跑完，不用每次装 APK 才知道对不对。
+只抽象这几件事——通知、设备信息、挂载后端、运行时包环境、壳能力清单。
+kv / fs / db / task / port 是纯 Python，刻意不抽象：多一层间接只会把
+「在沙箱里测真的」变成「测一套假的实现」。
 """
 
 
-class Platform:
-    """平台能力的最小集合。子类只需覆盖真正有差异的部分。"""
+class Host:
+    """宿主能力契约。子类只覆盖有差异的部分，其余保持保守默认。"""
 
     name = "base"
+
+    # ---- 内核侧：内核代码只认这五个 ----
 
     def notify(self, ext_id: str, title: str, body: str, tag: str = "") -> bool:
         """发一条通知。返回是否真的发出去了（无权限时返回 False）。"""
@@ -32,10 +30,30 @@ class Platform:
     def mount_io(self):
         """挂载卷的后端策略。真机走 SAF Bridge，其余环境用本地目录。
 
-        基类返回 None：核心可以用任何平台起，只是挂载卷会退化成 MountGone
+        基类返回 None：核心可以在任何平台起，只是挂载卷会退化成 MountGone
         替身，而不是让缺少后端变成启动错误。
         """
         return None
 
+    def package_env(self) -> dict:
+        """运行时包环境。
+
+        kind            android | desktop
+        api             Android API level，桌面为 0
+        abi             目标 ABI，桌面取本机架构
+        wheel_platform  pip 的 --platform 值；桌面为 None，表示用本机 tag
+        """
+        return {"kind": "desktop", "api": 0, "abi": "", "wheel_platform": None}
+
+    # ---- 界面侧：壳告诉页面自己有哪些原生能力，页面不猜平台 ----
+
+    def shell_caps(self) -> dict:
+        """页面可用的原生能力，键名与 JS 侧 `Shell.<name>` 一致。"""
+        return {}
+
     def __repr__(self):
-        return f"<Platform {self.name}>"
+        return f"<Host {self.name}>"
+
+
+# 旧名保留一个版本，避免外部 import 立刻失效。
+Platform = Host

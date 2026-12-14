@@ -1,15 +1,15 @@
-"""选平台。只在 bootstrap 里调一次 init()，其余地方用 get()。"""
+"""选宿主实现。只在 bootstrap 里调一次 init()，其余地方用 get()。"""
 
 import sys
 import traceback
 
-from .base import Platform
+from .base import Host
 from .sandbox import SandboxPlatform
 
 _instance = None
 
 
-def init(root: str = ".", log=None, force_sandbox: bool = False) -> Platform:
+def init(root: str = ".", log=None, force_sandbox: bool = False) -> Host:
     global _instance
     if _instance is not None:
         return _instance
@@ -36,7 +36,7 @@ def init(root: str = ".", log=None, force_sandbox: bool = False) -> Platform:
     return _instance
 
 
-def get() -> Platform:
+def get() -> Host:
     global _instance
     if _instance is None:
         _instance = SandboxPlatform(".")

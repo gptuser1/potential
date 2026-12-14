@@ -6,7 +6,7 @@
 
 看门狗真正能验证的是「Python 侧能否中断并摘掉扩展」；启动图、进程重启、
 WebView 缓存清理依赖 Android 运行时，这里用源码静态断言守住接线，
-真机动作见 docs/PROGRESS.md 的 B7 待验证清单。
+真机动作见 docs/STATUS.md 的真机待验清单。
 """
 import json
 import os

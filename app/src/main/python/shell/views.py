@@ -154,3 +154,17 @@ def not_found_page(ext_id: str) -> str:
 <p>在 <code>plugins/</code> 中找不到 <code>{ext_id}</code></p>
 <a class="back" href="/">返回桌面</a>"""
     return _shell("未找到", body)
+
+
+def with_host_caps(html: str, caps: dict) -> str:
+    """把宿主能力清单注入页面头部。
+
+    页面据此显隐「选目录 / 重启内核 / 清缓存」这类原生按钮，而不是靠
+    猜自己跑在哪个平台。清单来自 platform.Host.shell_caps()。
+    """
+    import json
+
+    script = "<script>window.__hostCaps=%s</script>" % json.dumps(
+        caps or {}, ensure_ascii=False
+    )
+    return html.replace("<head>", "<head>" + script, 1)

@@ -2,7 +2,7 @@
 
 扩展看到的是「卷名 + 相对路径」，和 ctx.fs 完全同构：
 
-    ctx.mount.get("照片").read_text("2024/夏/IMG_0001.jpg")
+    ctx.vfs.read_text("/照片/2024/夏/IMG_0001.jpg")
     ctx.fs.read_text("notes/a.md")
 
 两者接口一样，扩展不用记两套 API。差别藏在适配器内部：Volume 把相对路径
@@ -251,7 +251,7 @@ class Missing(MountGone):
 
     def __init__(self, name):
         super().__init__(name)
-        self._msg = f"没有名为 «{name}» 的挂载卷。现有卷：查看 ctx.mount.names()"
+        self._msg = f"没有名为 «{name}» 的挂载卷。现有卷：ctx.vfs.list('/')"
 
 
 # ---------------------------------------------------------------- 管理器

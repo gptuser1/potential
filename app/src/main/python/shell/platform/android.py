@@ -10,10 +10,10 @@ Python 侧只留一个 show(extId, title, body, tag)。
 
 import traceback
 
-from .base import Platform
+from .base import Host
 
 
-class AndroidPlatform(Platform):
+class AndroidPlatform(Host):
 
     name = "android"
 
@@ -61,3 +61,24 @@ class AndroidPlatform(Platform):
         from ..mountio import SafBridgeIO
 
         return SafBridgeIO()
+
+    def package_env(self) -> dict:
+        """只有真机才有 Android wheel：api 决定 wheel tag 的中间段。"""
+        api = int(self.device().get("sdk") or 0)
+        api = api if api >= 21 else 26
+        return {
+            "kind": "android",
+            "api": api,
+            "abi": "arm64-v8a",
+            "wheel_platform": f"android_{api}_arm64_v8a",
+        }
+
+    def shell_caps(self) -> dict:
+        """Kotlin 侧注册了完整的 Shell 桥，页面全开。"""
+        return {
+            "pickZip": True,
+            "pickMount": True,
+            "restartKernel": True,
+            "clearWebCache": True,
+            "openBrowser": True,
+        }

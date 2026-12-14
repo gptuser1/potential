@@ -3,7 +3,7 @@
 B3 把能力面铺开：kv / fs / db / http / notify / task / port / route。
 B4 加了通信三层：shared（有状态共享）/ bus（事件）/ service（调用）。
 B5 把命名卷收进 ctx.vfs：一棵以 / 为根的目录树，根下的目录项就是各卷。
-扩展统一用 ctx.vfs 访问文件；ctx.mount 只作为卷注册表留给管理面。
+扩展统一用 ctx.vfs 访问文件；卷注册表只在管理面使用，不进 ctx。
 
 ctx.fs 不在这棵树里：它是每个扩展自己的私有数据目录，互不可见。
 
@@ -115,29 +115,6 @@ class TaskAPI:
         return self._s.list(self._ext.id)
 
 
-class MountAPI:
-    """命名挂载卷。get(name) 返回一个和 FS 同构的卷对象。
-
-    配置和 treeUri 都在内核手里，这里只暴露卷名；扩展拿到的 Volume 与
-    ctx.fs 接口一致，但读的是用户授权的文件夹。
-    """
-
-    def __init__(self):
-        self._m = mount_mod.get()
-
-    def names(self) -> list:
-        return self._m.names()
-
-    def has(self, name) -> bool:
-        return self._m.has(name)
-
-    def get(self, name):
-        return self._m.get(name)
-
-    def list(self) -> list:
-        return self._m.list()
-
-
 class PortAPI:
     """31001–31999 区间内申请端口。停止时自动归还。"""
 
@@ -187,7 +164,6 @@ class Ctx:
         self.notify = self._gate(perms, "notify", lambda: Notify(ext.id))
         self.task = self._gate(perms, "task", lambda: TaskAPI(ext))
         self.port = self._gate(perms, "port", lambda: PortAPI(ext))
-        self.mount = self._gate(perms, "storage", lambda: MountAPI())
         self.vfs = self._gate(perms, "storage", lambda: vfs_mod.get())
 
         # 通信三层。shared 有状态（跨扩展共享），bus 无状态，service 同步调用。

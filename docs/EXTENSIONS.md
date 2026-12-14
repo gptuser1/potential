@@ -345,7 +345,7 @@ def teardown(ctx=None):
 | `ctx.shared` | 跨扩展 KV（需 `shared`），见 5.10 |
 | `ctx.bus` | 事件总线（需 `bus`），见 5.11 |
 | `ctx.service` / `ctx.use` | 跨扩展同步调用（需 `service`），见 5.12 |
-| `ctx.mount` | 命名挂载卷（需 `storage`），见 5.14 |
+| `ctx.vfs` | 用户目录的统一虚拟根（需 `storage`），见 5.14 |
 
 没有声明权限时，对应对象是一个「替身」：第一次访问方法就抛 `PermissionError`，错误信息会告诉你该在 `manifest.json` 里加哪个权限。
 
@@ -717,29 +717,34 @@ ctx.log.exception("出错了")        # 附带当前 traceback
 
 `ctx.list_subscribers(topic)` 是 `ctx.bus.subscribers(topic)` 的短入口（仍需 `bus` 权限）。
 
-### 5.14 ctx.mount：命名挂载卷
+### 5.14 ctx.vfs：命名挂载卷与虚拟根
 
 需要 `"permissions": ["storage"]`。
 
 用户在「设置 → 挂载卷」里通过系统授权选一个文件夹，起一个卷名。卷名只能用英文、数字、
 下划线和减号（1–32 个字符），添加后可在设置页重命名。扩展只看到卷名和相对路径，
-拿不到真实路径，也拼不出授权范围之外的地址：
+拿不到真实路径，也拼不出授权范围之外的地址。
+
+`ctx.vfs` 把所有卷合成一棵以 `/` 为根的树，根下的目录项就是卷名，扩展不用记
+「卷名 + 相对路径」两套写法：
 
 ```python
-ctx.mount.names()                    # ["photos", "docs"]
-ctx.mount.has("photos")
-vol = ctx.mount.get("photos")        # 拿到一个和 ctx.fs 同构的对象
-
-vol.read_text("2024/summer/a.txt")
-vol.list("2024")                     # [{name, dir, size, mtime}, ...]
-vol.write_text("2024/note.txt", "hi")   # 只读卷会抛 PermissionError
-vol.exists("a.jpg"); vol.is_dir("2024"); vol.size("a.jpg")
-vol.mkdir("backup"); vol.remove("old.txt")
-vol.walk("")                         # 递归遍历，目录/文件同一接口
+ctx.vfs.list("/")                    # 所有卷名，呈现为目录
+ctx.vfs.read_text("/photos/2024/summer/a.txt")
+ctx.vfs.write_text("/photos/2024/note.txt", "hi")   # 只读卷抛 PermissionError
+ctx.vfs.exists("/photos"); ctx.vfs.is_dir("/photos/2024")
+ctx.vfs.size("/photos/a.jpg"); ctx.vfs.mkdir("/photos/backup")
+ctx.vfs.rename("/photos/a.txt", "/photos/b.txt")   # 同卷原子；跨卷拒绝
+ctx.vfs.walk("/")                    # 递归遍历所有卷
+ctx.vfs.is_writable("/photos/a.txt") # 卷是否可写
 ```
 
-`get()` 返回的对象满足和 `ctx.fs` 一样的读写接口（`read_text` / `write_json` / `list` / `mkdir` …
-见 5.3），所以同一段文件处理代码可以在私有区和挂载卷之间互换。
+`ctx.vfs` 与 `ctx.fs` 接口同构（`read_text` / `write_json` / `list` / `mkdir` …
+见 5.3），差别只在路径空间：`ctx.fs` 收相对路径，`ctx.vfs` 收 `/` 开头路径。
+超过 64 MB 的文件用 `ctx.vfs.open_stream("/photos/big.bin", "rb")` 分块读写（无 seek）。
+
+> 卷注册表（`names()` / `get()`）是管理面的东西，不在 `ctx` 上。扩展一律用 `ctx.vfs`；
+> 旧的挂载卷注册表接口已移除，不再挂在扩展上下文上。
 
 ### 5.14b ctx.vfs：联合虚拟根
 
@@ -859,7 +864,7 @@ async function api(path, opt = {}) {
 | `shared` | `ctx.shared` | 同上 |
 | `bus` | `ctx.bus` | 同上 |
 | `service` | `ctx.service` / `ctx.use` | 同上 |
-| `storage` | `ctx.mount`（用户授权的挂载卷） | 同上 |
+| `storage` | `ctx.vfs`（用户授权的挂载卷） | 同上 |
 
 不需要声明的：`ctx.kv`、`ctx.fs`、`ctx.cache`、`ctx.db`、`ctx.route`、`ctx.device`、`ctx.log`。
 

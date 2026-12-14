@@ -72,6 +72,8 @@ var inApp = false;
 
 function $(id){ return document.getElementById(id); }
 function has(name){
+  var caps = window.__hostCaps;
+  if(caps && (name in caps)) return !!caps[name];
   return !!(window.Shell && typeof window.Shell[name] === 'function');
 }
 function msg(text, warn){
@@ -174,7 +176,7 @@ window.__webCacheCleared = function(d){
   var ua = navigator.userAgent || '';
   var m = /Chrome\/(\d+)/.exec(ua);
   chromeMajor = m ? parseInt(m[1], 10) : 0;
-  inApp = !!(window.Shell && (window.Shell.pickZip || window.Shell.openBrowser));
+  inApp = has('pickZip') || has('openBrowser');
 
   $('wv').textContent = chromeMajor ? ('Chromium ' + chromeMajor) : '未知版本';
   if(inApp){

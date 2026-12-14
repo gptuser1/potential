@@ -3,6 +3,14 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+// 原生能力由宿主声明（window.__hostCaps），页面不猜自己跑在哪个平台；
+// 没有声明时退回旧行为，直接看 Shell 桥有没有这个方法。
+function cap(name){
+  const caps = window.__hostCaps;
+  if(caps && (name in caps)) return !!caps[name];
+  return !!(window.Shell && typeof window.Shell[name] === 'function');
+}
+
 function rgba(hex, a){
   const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
   if(!m) return `rgba(76,141,255,${a})`;
@@ -566,7 +574,7 @@ async function copyLogs(){
 }
 
 function doImport(){
-  if(window.Shell && window.Shell.pickZip){
+  if(cap('pickZip')){
     window.Shell.pickZip();
     toast('选择 zip 文件…');
   }else{
@@ -1081,7 +1089,7 @@ function renderMgMounts(){
 }
 
 function doPickMount(btn){
-  if(window.Shell && window.Shell.pickMount){
+  if(cap('pickMount')){
     btn && (btn.disabled = true);
     window.Shell.pickMount();
     toast('正在打开文件夹选择…');
@@ -1618,7 +1626,7 @@ async function delExtManage(id, btn){
 
 /** 进程级重启：Python.start 一个进程只允许一次，所以只能重启整个进程。 */
 function restartRuntime(){
-  if(window.Shell && window.Shell.restartKernel){
+  if(cap('restartKernel')){
     toast('正在重启内核…', 4000);
     try{ window.Shell.restartKernel(); }
     catch(e){ toast('重启失败：' + e.message, 3600); }
@@ -1628,7 +1636,7 @@ function restartRuntime(){
 }
 
 function clearWebview(btn){
-  if(window.Shell && window.Shell.clearWebCache){
+  if(cap('clearWebCache')){
     btn && (btn.disabled = true);
     toast('正在清理 WebView 缓存…', 3000);
     try{ window.Shell.clearWebCache(); }
