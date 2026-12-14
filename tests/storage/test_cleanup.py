@@ -51,7 +51,7 @@ shutil.copytree(ASSETS / "lab", plugins / "lab")
 shutil.copytree(ASSETS / "webby", plugins / "webby")
 
 k = loader.init(str(plugins), str(data))
-platform.init(str(data), log=k.log, force_sandbox=True)
+platform.init(str(data), log=k.log, force_system=True)
 sched.init(k.log)
 ports.init(k.log)
 

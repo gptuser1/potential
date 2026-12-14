@@ -260,6 +260,8 @@ check("声明 storage 拿到对象",
       not isinstance(permitted.vfs, ctx.Denied))
 check("ctx 上不再有 mount 门面", not hasattr(ctx.Ctx(ext, "test"), "mount"))
 check("MountAPI 已移除", not hasattr(ctx, "MountAPI"))
+_mio = (ROOT / "app/src/main/python/shell/mountio.py").read_text(encoding="utf-8")
+check("mountio 不再直连 java", "import jclass" not in _mio and "from java import" not in _mio)
 denied = ctx.Ctx(ext, "test")._gate(set(), "storage", lambda: object())
 check("未声明是 Denied", isinstance(denied, ctx.Denied))
 try:

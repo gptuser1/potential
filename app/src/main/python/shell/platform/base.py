@@ -1,23 +1,39 @@
-"""平台抽象：内核与操作系统之间唯一的缝。
+"""宿主抽象：内核与运行环境之间唯一的缝。
 
-内核只通过 `Host` 问系统能力，不 import `java`、不判断设备与 ABI。
-两套实现：`AndroidHost`（Chaquopy 调 Kotlin）与 `SandboxHost`（普通 CPython）。
+内核不做任何平台判断，只做两件事：
+  1. 读 `capabilities()` 决定「这个功能要不要暴露」；
+  2. 需要系统动作时调 `notify` / `cancel` / `device` / `mount_io`。
 
-只抽象这几件事——通知、设备信息、挂载后端、运行时包环境、壳能力清单。
-kv / fs / db / task / port 是纯 Python，刻意不抽象：多一层间接只会把
-「在沙箱里测真的」变成「测一套假的实现」。
+两个实现按「解释器从哪来」划分，而不是按操作系统命名：
+  SystemHost    解释器由系统提供：桌面、无头服务器、CI、沙箱
+  EmbeddedHost  解释器被嵌进宿主进程：Android(Chaquopy)，将来 iOS 同类
+
+能力为 False 时，内核隐藏入口或退化为安全默认，而不是抛「不支持」。
 """
 
 
 class Host:
-    """宿主能力契约。子类只覆盖有差异的部分，其余保持保守默认。"""
+    """宿主能力契约。默认值一律是保守的：不做事，也不报错。"""
 
-    name = "base"
+    name = "host"
 
-    # ---- 内核侧：内核代码只认这五个 ----
+    def capabilities(self) -> dict:
+        """宿主能力表。内核与页面共用同一份，false 表示不暴露该功能。"""
+        return {
+            "notify": False,        # 能否真的发系统通知
+            "mount": False,         # 能否挂载用户目录
+            "pkgs": False,          # 能否在运行时安装 Python 包
+            "clearWebCache": False, # 有没有 WebView 缓存可清
+            "pickZip": False,       # 能否导入 zip
+            "pickMount": False,     # 能否选目录挂载
+            "restartKernel": False, # 能否重启内核进程
+            "openBrowser": False,   # 能否唤起外部浏览器
+        }
+
+    # ---- 系统动作 ----
 
     def notify(self, ext_id: str, title: str, body: str, tag: str = "") -> bool:
-        """发一条通知。返回是否真的发出去了（无权限时返回 False）。"""
+        """发通知。返回值表示是否真的发出去了，扩展可据此降级。"""
         return False
 
     def cancel(self, ext_id: str, tag: str = "") -> None:
@@ -28,32 +44,18 @@ class Host:
         return {}
 
     def mount_io(self):
-        """挂载卷的后端策略。真机走 SAF Bridge，其余环境用本地目录。
-
-        基类返回 None：核心可以在任何平台起，只是挂载卷会退化成 MountGone
-        替身，而不是让缺少后端变成启动错误。
-        """
+        """挂载卷后端。返回 None 表示宿主没有卷能力，卷会退化成空根。"""
         return None
 
     def package_env(self) -> dict:
-        """运行时包环境。
+        """运行时包环境。只在 capabilities()["pkgs"] 为真时有意义。
 
-        kind            android | desktop
-        api             Android API level，桌面为 0
-        abi             目标 ABI，桌面取本机架构
-        wheel_platform  pip 的 --platform 值；桌面为 None，表示用本机 tag
+        kind            system | embedded
+        api             Android API level；非 Android 为 0
+        abi             目标 ABI
+        wheel_platform  pip 的 --platform 值；None 表示用本机 tag
         """
-        return {"kind": "desktop", "api": 0, "abi": "", "wheel_platform": None}
-
-    # ---- 界面侧：壳告诉页面自己有哪些原生能力，页面不猜平台 ----
-
-    def shell_caps(self) -> dict:
-        """页面可用的原生能力，键名与 JS 侧 `Shell.<name>` 一致。"""
-        return {}
+        return {"kind": "system", "api": 0, "abi": "", "wheel_platform": None}
 
     def __repr__(self):
         return f"<Host {self.name}>"
-
-
-# 旧名保留一个版本，避免外部 import 立刻失效。
-Platform = Host

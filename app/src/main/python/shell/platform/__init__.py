@@ -1,43 +1,47 @@
-"""选宿主实现。只在 bootstrap 里调一次 init()，其余地方用 get()。"""
+"""选宿主实现。只在 bootstrap 里调一次 init()，其余地方用 get()。
+
+这是**唯一**知道具体实现类名的地方：探测到 java 模块就用嵌入式宿主，
+否则用系统宿主。内核其余代码只读能力表，不认识任何宿主名字。
+"""
 
 import sys
 import traceback
 
 from .base import Host
-from .sandbox import SandboxPlatform
+from .system import SystemHost
 
 _instance = None
 
 
-def init(root: str = ".", log=None, force_sandbox: bool = False) -> Host:
+def init(root: str = ".", log=None, force_system: bool = False) -> Host:
     global _instance
     if _instance is not None:
         return _instance
 
-    if not force_sandbox:
+    if not force_system:
         try:
-            from .android import AndroidPlatform
+            from .embedded import EmbeddedHost
 
-            _instance = AndroidPlatform()
+            _instance = EmbeddedHost()
             return _instance
         except ImportError:
-            # 没有 java 模块 = 普通 CPython。这是沙箱里的正常情况，不是错误。
+            # 没有 java 模块 = 普通 CPython。这是桌面与沙箱的正常情况。
             pass
         except Exception as e:
             # 真机上 java 模块在，但 Notifier 类没找到之类。
             # 这个必须留痕——否则表现是「通知静默不出现」，极难查。
-            msg = f"AndroidPlatform 初始化失败，降级到沙箱实现：{type(e).__name__}: {e}"
+            msg = f"EmbeddedHost 初始化失败，降级到系统宿主：{type(e).__name__}: {e}"
             if log is not None:
                 log.error(msg + "\n" + traceback.format_exc())
             else:
                 print(msg, file=sys.stderr)
 
-    _instance = SandboxPlatform(root)
+    _instance = SystemHost(root)
     return _instance
 
 
 def get() -> Host:
     global _instance
     if _instance is None:
-        _instance = SandboxPlatform(".")
+        _instance = SystemHost(".")
     return _instance

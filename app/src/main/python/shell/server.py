@@ -111,7 +111,7 @@ def _host_caps() -> dict:
     from . import platform as plat
 
     try:
-        return plat.get().shell_caps()
+        return plat.get().capabilities()
     except Exception:
         return {}
 
@@ -357,8 +357,10 @@ def _api(method, parts, qs, body, headers) -> Response:
                 return error(400, f"没有这个卷或模式非法：{e}")
         return error(404, "只支持 GET /api/mounts 与 add / remove / mode / rename")
 
-    # /api/pkgs   运行时 pip 包管理
+    # /api/pkgs   运行时 pip 包管理（只有嵌入式宿主才有）
     if parts[:1] == ["pkgs"]:
+        if not _host_caps().get("pkgs"):
+            return error(404, "当前宿主不支持运行时包")
         from . import pkgmgr
 
         if len(parts) == 1 and method == "GET":

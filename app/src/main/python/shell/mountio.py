@@ -100,19 +100,19 @@ class StreamHandle:
 class SafBridgeIO:
     """真机策略：每个调用都过 Kotlin 的 MountBridge 静态方法。
 
+    桥对象由宿主（EmbeddedHost.mount_io）注入，本模块不 import java——
+    这样它在任何 CPython 上都能被导入和测试。
     用 JSON 字符串做边界：Python 与 Java 之间只传字符串/字节，
     不试着在 Chaquopy 里捏 DocumentFile 对象。Kotlin 侧负责把结果序列化。
     """
 
-    def __init__(self, bridge=None):
+    def __init__(self, bridge):
+        if bridge is None:
+            raise ValueError("SafBridgeIO 需要宿主注入的 MountBridge")
         self._bridge = bridge
         self._open_sids = set()  # 本实例打开的 Kotlin 流 id，卸载时兜底关闭
 
     def _b(self):
-        if self._bridge is None:
-            from java import jclass
-
-            self._bridge = jclass("com.potential.shell.MountBridge")
         return self._bridge
 
     def describe(self, uri) -> str:

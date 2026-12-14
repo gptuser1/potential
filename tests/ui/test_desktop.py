@@ -182,7 +182,7 @@ check("写错路径时回退到约定文件",
 
 print("\n[4] 内核 API：桌面、卡片、图标、深链")
 k = loader.init(str(plugins), str(data))
-platform.init(str(data), log=k.log, force_sandbox=True)
+platform.init(str(data), log=k.log, force_system=True)
 desktop.init(data)
 store_mod.init(data / "store.db", k.log)
 bus_mod.init(k.log)

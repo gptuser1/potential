@@ -127,8 +127,8 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
 
         # 能力层的三个全局对象。都在这里初始化，不用各处 lazy get——
         # lazy get 会让「谁先调用谁决定日志去哪」这种偶然性进到运行时。
-        platform.init(data_dir or ".", log=klog, force_sandbox=False)
-        # 挂载卷的后端要等 platform 选完（真机 SAF / 沙箱本地目录）再注入。
+        platform.init(data_dir or ".", log=klog, force_system=False)
+        # 挂载卷的后端要等宿主选完（SAF / 本地目录）再注入。
         mount.init(data_dir or ".", io=platform.get().mount_io(), log=klog)
         # 虚拟路径桥：让脚本里 open('/<卷名>/...') 落到 ctx.vfs，而不是真机上
         # 不存在的绝对路径（matplotlib savefig 等库都走内置 open）。必须在

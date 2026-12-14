@@ -24,6 +24,7 @@ from shell import (  # noqa: E402
     importer,
     loader,
     manifest as mf,
+    platform,
     server,
     settings,
     store as store_mod,
@@ -97,6 +98,11 @@ def call(method, path, payload=None, raw=None, headers=None):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     path, _, query = path.partition("?")
     return server.dispatch(method, path, query, body or b"", headers or {})
+
+
+# 宿主能力：沙箱不是嵌入式宿主，运行时包的入口必须整体不存在
+check("系统宿主没有 pkgs 能力", platform.get().capabilities()["pkgs"] is False)
+check("/api/pkgs 在系统宿主返回 404", call("GET", "/api/pkgs/status").status == 404)
 
 
 def jcall(method, path, payload=None, raw=None, headers=None):

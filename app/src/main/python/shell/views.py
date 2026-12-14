@@ -160,7 +160,7 @@ def with_host_caps(html: str, caps: dict) -> str:
     """把宿主能力清单注入页面头部。
 
     页面据此显隐「选目录 / 重启内核 / 清缓存」这类原生按钮，而不是靠
-    猜自己跑在哪个平台。清单来自 platform.Host.shell_caps()。
+    猜自己跑在哪个平台。清单来自 platform.Host.capabilities()。
     """
     import json
 

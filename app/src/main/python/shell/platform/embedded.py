@@ -1,11 +1,14 @@
-"""Android 实现：通过 Chaquopy 的 java 模块调到宿主提供的 Notifier。
+"""嵌入式宿主：解释器被打进宿主进程（Android + Chaquopy，将来 iOS 同类）。
 
-为什么通知不直接在 Python 里构造 Notification？
-因为那需要 NotificationChannel、PendingIntent、smallIcon、权限处理四件事，
-每件都要写 Java 对象并在 Python 里捏来捏去。放在 Kotlin 里三十行就完了，
+Android 的真实差异不在「操作系统叫 Android」，而在这四件事：
+解释器由宿主提供、文件经 SAF 授权访问、通知走系统服务、没有可 fork 的子进程。
+这四件正好是「嵌入式」这个类别的定义。
+
+通知为什么不直接在 Python 里构造 Notification：那需要 NotificationChannel、
+PendingIntent、smallIcon、权限处理四件事，放在 Kotlin 里三十行就完了，
 Python 侧只留一个 show(extId, title, body, tag)。
 
-同理 device 信息：从 android.os.Build 读，比让 Kotlin 传一遍再序列化省事。
+Java 相关的 import 全部留在这个文件里，内核其他部分看不到 java 模块。
 """
 
 import traceback
@@ -13,9 +16,9 @@ import traceback
 from .base import Host
 
 
-class AndroidPlatform(Host):
+class EmbeddedHost(Host):
 
-    name = "android"
+    name = "embedded"
 
     def __init__(self):
         from java import jclass
@@ -23,7 +26,20 @@ class AndroidPlatform(Host):
         self._Notifier = jclass("com.potential.shell.Notifier")
         self._Build = jclass("android.os.Build")
         self._VERSION = jclass("android.os.Build$VERSION")
+        self._MountBridge = jclass("com.potential.shell.MountBridge")
         self._ok = True
+
+    def capabilities(self) -> dict:
+        return {
+            "notify": True,
+            "mount": True,
+            "pkgs": True,
+            "clearWebCache": True,
+            "pickZip": True,
+            "pickMount": True,
+            "restartKernel": True,
+            "openBrowser": True,
+        }
 
     def notify(self, ext_id: str, title: str, body: str, tag: str = "") -> bool:
         if not self._ok:
@@ -57,28 +73,22 @@ class AndroidPlatform(Host):
             return {}
 
     def mount_io(self):
-        """真机：每个卷操作经 Kotlin MountBridge 落到 SAF 授权树。"""
+        """文件访问经 Kotlin MountBridge 落到 SAF 授权树。
+
+        桥对象在这里注入，`mountio` 不再自己 import java——那是内核里唯一的
+        Android 直连，搬家后 mountio 可以在任何 CPython 上导入。
+        """
         from ..mountio import SafBridgeIO
 
-        return SafBridgeIO()
+        return SafBridgeIO(bridge=self._MountBridge)
 
     def package_env(self) -> dict:
-        """只有真机才有 Android wheel：api 决定 wheel tag 的中间段。"""
+        """嵌入式运行时：wheel tag 由 API level 决定。"""
         api = int(self.device().get("sdk") or 0)
         api = api if api >= 21 else 26
         return {
-            "kind": "android",
+            "kind": "embedded",
             "api": api,
             "abi": "arm64-v8a",
             "wheel_platform": f"android_{api}_arm64_v8a",
-        }
-
-    def shell_caps(self) -> dict:
-        """Kotlin 侧注册了完整的 Shell 桥，页面全开。"""
-        return {
-            "pickZip": True,
-            "pickMount": True,
-            "restartKernel": True,
-            "clearWebCache": True,
-            "openBrowser": True,
         }

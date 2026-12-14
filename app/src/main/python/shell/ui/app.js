@@ -708,9 +708,9 @@ function renderMgRoot(conf){
       setRow('⚙', '内核参数', '看门狗 / HTTP 超时 / 重启与缓存',
         `看门狗 ${conf.watchdogTimeout || 5}s`, "mgGo('kernel')"),
       setRow('⇄', '通信拓扑', '服务、订阅与共享存储', '', "mgGo('topo')"),
-      setRow('◈', '运行时包', '不重编译 APK 安装 Python 包（实验性）',
-        (DATA.pkgInstalled || []).length ? `${DATA.pkgInstalled.length} 个` : '', "mgGo('pkgs')"),
-    ]),
+      cap('pkgs') ? setRow('◈', '运行时包', '不重编译 APK 安装 Python 包（实验性）',
+        (DATA.pkgInstalled || []).length ? `${DATA.pkgInstalled.length} 个` : '', "mgGo('pkgs')") : '',
+    ].filter(Boolean)),
     setGroup('扩展', [
       setRow('▦', '管理扩展', '启停、权限、体积与删除、创建与导入',
         `${list.length} 个 · ${running} 运行中`, "mgGo('exts')"),
@@ -719,8 +719,8 @@ function renderMgRoot(conf){
     setGroup('数据', [
       setRow('▤', '存储', '代码、数据、日志与缓存占用',
         total ? fmt(total) : '', "mgGo('store')"),
-      setRow('◫', '挂载卷', '把授权的文件夹映射成扩展可见的卷',
-        (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '', "mgGo('mounts')"),
+      cap('mount') ? setRow('◫', '挂载卷', '把授权的文件夹映射成扩展可见的卷',
+        (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '', "mgGo('mounts')") : '',
       setRow('⤓', '备份与恢复', '全量备份、整份恢复、换机迁移', '', "mgGo('backup')"),
     ]),
     setGroup('个性化', [
@@ -933,7 +933,7 @@ function renderMgExts(conf){
         <button class="ghost danger"
           onclick="confirmAct(this,'确认删除',() => delExtManage('${esc(e.id)}', this))">删除</button>
       </div>
-      ${depBad ? `<div class="mgdephelp">到 <a onclick="mgGo('pkgs')">设置 → 运行时包</a> 安装缺失的库后，刷新即可启用</div>` : ''}
+      ${(cap('pkgs') && depBad) ? `<div class="mgdephelp">到 <a onclick="mgGo('pkgs')">设置 → 运行时包</a> 安装缺失的库后，刷新即可启用</div>` : ''}
     </div>`;
   }).join('') : '<div class="snote">还没有扩展。</div>';
 

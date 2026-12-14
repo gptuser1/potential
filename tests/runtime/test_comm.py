@@ -224,7 +224,7 @@ eq("withdraw_owner", sv.withdraw_owner("ledger"), 1)
 
 print("\n[4] 内核集成：两个示例扩展")
 k = loader.init(str(plugins), str(data))
-platform.init(str(data), log=k.log, force_sandbox=True)
+platform.init(str(data), log=k.log, force_system=True)
 sched.init(k.log)
 ports.init(k.log)
 store_mod.init(data / "store.db", k.log)

@@ -103,7 +103,7 @@ eq("上限截断", len(theme.sanitize("a" * 300 * 1024)), theme._MAX_CSS)
 print("\n[3] 收集主题 + 首屏注入")
 
 k = loader.init(str(plugins), str(data))
-platform.init(str(data), log=k.log, force_sandbox=True)
+platform.init(str(data), log=k.log, force_system=True)
 desktop.init(data)
 settings_mod.init(str(data), log=k.log)
 
