@@ -34,6 +34,7 @@ import builtins
 import errno
 import io
 import os
+import pathlib
 import stat
 import threading
 
@@ -426,6 +427,16 @@ def install():
         })
         builtins.open = _open
         io.open = _open
+        # Python 3.10 的 pathlib.Path.write_text 走 Path._accessor.open，
+        # 那是 io.open 的静态引用、在 pathlib import 时就被捕获，改 io.open 拦不住。
+        # 3.11+ 没有 _accessor（pathlib 改为动态 io.open），所以只在存在时补这一处。
+        acc = getattr(pathlib.Path, "_accessor", None)
+        _orig["path_accessor_open"] = getattr(acc, "open", None) if acc is not None else None
+        if _orig["path_accessor_open"] is not None:
+            try:
+                acc.open = _open
+            except (AttributeError, TypeError):
+                _orig["path_accessor_open"] = None
         os.stat = _stat_fn
         os.listdir = _listdir
         os.scandir = _scandir
@@ -454,6 +465,13 @@ def uninstall():
             return
         builtins.open = _orig["open"]
         io.open = _orig["io_open"]
+        if _orig.get("path_accessor_open") is not None:
+            acc = getattr(pathlib.Path, "_accessor", None)
+            if acc is not None:
+                try:
+                    acc.open = _orig["path_accessor_open"]
+                except (AttributeError, TypeError):
+                    pass
         os.stat = _orig["stat"]
         os.lstat = _orig["lstat"]
         os.listdir = _orig["listdir"]
