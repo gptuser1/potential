@@ -753,17 +753,17 @@ function renderMgSlot(sub){
   const key = sub.slice(5);
   const slot = (DATA.settingsSlots || []).find(s => (s.extId + ':' + s.id) === key);
   if(!slot){
-    $('#mgTitle').textContent = '内核模块';
+    $('#mgTitle').textContent = '设置';
     $('#manageBody').innerHTML =
-      '<div class="empty"><b>模块未安装</b>该内核级扩展不在当前列表里</div>';
+      '<div class="empty"><b>页面不可用</b>对应的内核扩展未安装</div>';
     return;
   }
-  $('#mgTitle').textContent = slot.title || '内核模块';
+  $('#mgTitle').textContent = slot.title || '设置';
   const ok = slot.enabled && slot.state === 'running' && slot.coreTrusted !== false;
   if(!ok){
     const why = slot.coreTrusted === false
-      ? '待授权：请先到「管理扩展」确认授权'
-      : (!slot.enabled ? '该内核级扩展当前被禁用' : '该内核级扩展未运行，点右上角刷新重试');
+      ? '需要先到「管理扩展」授权'
+      : (!slot.enabled ? '该功能已被禁用' : '服务未运行，请刷新重试');
     $('#manageBody').innerHTML =
       `<div class="empty"><b>${esc(slot.title)} 当前不可用</b>${esc(why)}</div>`;
     return;
@@ -776,42 +776,44 @@ function renderMgSlot(sub){
 function renderMgRoot(conf){
   const list = DATA.exts || [];
   const running = list.filter(e => e.enabled && e.state === 'running').length;
+  const slots = DATA.settingsSlots || [];
+  const slotRows = group => slots
+    .filter(s => (s.group || 'system') === group)
+    .map(s => {
+      const ok = s.enabled && s.state === 'running' && s.coreTrusted !== false;
+      const note = (s.note || '') + (ok ? '' : ' · 不可用');
+      return setRow(s.icon || '◈', s.title, note, '',
+        `mgGo('slot:${s.extId}:${s.id}')`);
+    });
   const groups = [
-    setGroup('运行时', [
-      setRow('⚙', '内核参数', '看门狗 / HTTP 超时 / 重启与缓存',
-        `看门狗 ${conf.watchdogTimeout || 5}s`, "mgGo('kernel')"),
-      setRow('⇄', '通信拓扑', '服务、订阅与共享存储', '', "mgGo('topo')"),
-    ]),
     setGroup('扩展', [
-      setRow('▦', '管理扩展', '启停、权限、体积与删除、创建与导入',
+      setRow('▦', '管理扩展', '安装、启停与编辑',
         `${list.length} 个 · ${running} 运行中`, "mgGo('exts')"),
+      ...slotRows('extensions'),
     ]),
-    ...(DATA.settingsSlots || []).length ? [setGroup('内核模块',
-      (DATA.settingsSlots || []).map(s => {
-        const ok = s.enabled && s.state === 'running' && s.coreTrusted !== false;
-        const note = (s.note || '') + (ok ? '' : ' · 不可用');
-        return setRow(s.icon || '◈', s.title, note, '',
-          `mgGo('slot:${s.extId}:${s.id}')`);
-      })
-    )] : [],
-    ...(cap('mount') ? [setGroup('数据', [
-      setRow('◫', '挂载卷', '把授权的文件夹映射成扩展可见的卷',
-        (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '', "mgGo('mounts')"),
-    ])] : []),
+    setGroup('数据', [
+      ...slotRows('data'),
+      ...(cap('mount') ? [setRow('◫', '挂载卷', '映射用户授权的文件夹',
+        (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '',
+        "mgGo('mounts')")] : []),
+    ]),
+    setGroup('系统', [
+      setRow('⚙', '内核参数', '超时与维护',
+        `看门狗 ${conf.watchdogTimeout || 5}s`, "mgGo('kernel')"),
+      setRow('⇄', '通信拓扑', '服务与事件', '', "mgGo('topo')"),
+      ...slotRows('system'),
+    ]),
     setGroup('个性化', [
-      setRow('◈', '外观与桌面', '主题 / 视图 / 图标密度 / 字体 / 分组',
+      setRow('◈', '外观与桌面', '主题、布局与桌面',
         persSummary(), "mgGo('pers')"),
     ]),
     setGroup('关于', [
-      setRow('ⓘ', '关于 Potential', '程序信息、版本与运行环境',
+      setRow('ⓘ', '关于 Potential', '版本与运行信息',
         `v${DATA.kernel || ''}`, "mgGo('about')"),
     ]),
   ];
-  $('#manageBody').innerHTML = groups.join('') +
-    `<div class="snote" style="margin-top:16px">扩展在自己的 Python 环境里执行，
-      装之前确认来源可信；总开关与禁用状态跨重启保留。</div>`;
+  $('#manageBody').innerHTML = groups.join('');
 }
-
 // ---------------------------------------------------------------- 二级页：个性化
 
 function persSummary(){
@@ -924,8 +926,6 @@ function renderMgPers(conf){
         <button onclick="saveCardRefresh(this)">保存</button>
       </div>
     </div>
-    <div class="snote">外观偏好写进设置文件，会随「备份与恢复」一起迁移；
-      扩展自己的页面不受影响。</div>
   `;
 }
 
@@ -1041,8 +1041,6 @@ function renderMgExts(conf){
     <div class="sh"><span>扩展</span><em>${list.length} 个 · 体积累计 ${
       fmt(list.reduce((a, e) => a + size(e), 0))}</em></div>
     ${rows}
-    <div class="snote">禁用是持久状态，重启后仍不加载；删除扩展默认保留数据，
-      可在「存储 → 残留数据」中彻底清除。</div>
   `;
 }
 
@@ -1068,7 +1066,6 @@ function renderMgKernel(conf){
       <div class="sacts">
         <button onclick="saveKernelSettings(this)">保存内核参数</button>
       </div>
-      <div class="snote">看门狗只影响后续调用，运行中的调用保持原时限。</div>
     </div>
     <div class="sh"><span>稳定性</span><em>重启与缓存</em></div>
     <div class="srow">
@@ -1087,7 +1084,6 @@ function renderMgKernel(conf){
       <div class="sacts"><button class="danger"
         onclick="confirmAct(this,'确认清理',() => clearWebview(this))">清缓存</button></div>
     </div>
-    <div class="snote">重启是进程级：解释器、WebView 与静态状态全部归零，页面会重新加载。</div>
   `;
 }
 
@@ -1138,14 +1134,8 @@ function renderMgMounts(){
       <div class="shd"><b>把文件夹挂进来</b><span>系统授权</span></div>
       <div class="smeta">选一个文件夹，扩展通过卷名访问；实际路径在下方列出，仅用于查看。</div>
       <div class="sacts"><button onclick="doPickMount(this)">＋ 添加文件夹</button></div>
-      <div class="snote">默认只读；需要写入时改模式。卷名只能使用英文、数字、
-        下划线和减号，且不能是保留名 data（与系统路径冲突），添加后可在下方重命名。
-        文件夹授权由系统保存，可在系统设置里随时收回。</div>
     </div>
-    ${rows || '<div class="snote">还没有挂载卷。</div>'}
-    <div class="snote" style="margin-top:14px">扩展要在 manifest 的 permissions 里声明
-      <b>storage</b>，才能用 ctx.mount。卷内容只通过「卷名/相对路径」访问，
-      绝对路径与 .. 一律拦下。</div>`;
+    ${rows || '<div class="snote">还没有挂载卷。</div>'}`;
 }
 
 async function doPickMount(btn){
@@ -1880,8 +1870,6 @@ function renderTopo(d, sel){
     ${subRows}
     <div class="sh"><span>共享存储</span><em>${st.keys || 0} 个键 · ${fmt(st.bytes)}</em></div>
     ${storeRows}
-    <div class="snote">服务为同步调用，订阅为异步通知；共享存储持久化。
-      删除扩展会撤销其服务与订阅，共享键在清数据时删除。</div>
   `;
 }
 

@@ -27,6 +27,14 @@ MAX_KERNEL_ABILITIES = 8
 
 # 设置页子页 slot 的 id 规则（core 扩展用 settings 字段声明）。
 SLOT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+# 设置页根目录的分组；slot 可显式声明，缺省按内置功能归位，未知落到系统组。
+SLOT_GROUPS = ("extensions", "data", "system")
+_SLOT_GROUP_DEFAULT = {
+    "repo": "extensions",
+    "pkgs": "extensions",
+    "backup": "data",
+    "store": "data",
+}
 
 # 图标能用的格式。SVG 也收，WebView 能直接渲染。
 ICON_TYPES = {
@@ -225,6 +233,16 @@ def _settings_slot(raw, ext_type: str, ext_dir: Path):
     icon = icon.strip()[:8] if isinstance(icon, str) else ""
     note = raw.get("note")
     note = note.strip()[:80] if isinstance(note, str) else ""
+    group = raw.get("group")
+    if group is None:
+        group = _SLOT_GROUP_DEFAULT.get(sid, "system")
+    elif not isinstance(group, str) or group.strip() not in SLOT_GROUPS:
+        raise ManifestError(
+            "bad-settings-slot",
+            "settings.group 只能是 " + " / ".join(SLOT_GROUPS),
+        )
+    else:
+        group = group.strip()
     order = raw.get("order")
     if not isinstance(order, (int, float)) or isinstance(order, bool):
         order = 100
@@ -235,6 +253,7 @@ def _settings_slot(raw, ext_type: str, ext_dir: Path):
         "icon": icon,
         "note": note,
         "web": web,
+        "group": group,
         "order": order,
     }
 

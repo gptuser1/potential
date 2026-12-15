@@ -105,6 +105,7 @@ eq("解析 settings slot", m["settings"]["id"], "repo")
 eq("title 保留", m["settings"]["title"], "扩展仓库")
 eq("web 保留", m["settings"]["web"], "web/settings.html")
 eq("order 保留", m["settings"]["order"], 10)
+eq("repo slot 默认归扩展组", m["settings"]["group"], "extensions")
 
 # 非 core 忽略 settings
 d2 = plugins / "app-slot"
@@ -123,6 +124,7 @@ for bad in (
     {"id": "ok", "title": "", "web": "web/settings.html"},
     {"id": "ok", "title": "x", "web": "web/nope.html"},
     {"id": "ok", "title": "x", "web": "../x.html"},
+    {"id": "ok", "title": "x", "web": "web/settings.html", "group": "weird"},
 ):
     dd = make_core("core-bad", bad, builtin=False)
     try:
@@ -148,6 +150,8 @@ eq("payload 200", status, 200)
 slots = d.get("settingsSlots") or []
 eq("返回 2 个 slot", len(slots), 2)
 eq("按 order 排序", [s["id"] for s in slots], ["backup", "repo"])
+eq("backup slot 默认归数据组", slots[0].get("group"), "data")
+eq("repo slot 归扩展组", slots[1].get("group"), "extensions")
 s0 = slots[0]
 eq("slot 带 extId", s0["extId"], "core-two")
 eq("slot 带 url", s0["url"], "/ext/core-two/web/settings.html")
@@ -185,6 +189,11 @@ js = (SRC / "shell/ui/app.js").read_text(encoding="utf-8")
 check("前端渲染 settingsSlots", "DATA.settingsSlots" in js and "renderMgSlot" in js)
 check("前端支持 slot: 子页路由", "MSUB.indexOf('slot:')" in js)
 check("前端有 slot iframe 容器", "slotframe" in js)
+check("前端按组渲染 slot", "slotRows('extensions')" in js and "slotRows('data')" in js and "slotRows('system')" in js)
+check("扩展组含管理扩展与扩展仓库", "setGroup('扩展'" in js)
+check("设置页不再出现内核模块分组", "setGroup('内核模块'" not in js)
+check("设置页去掉来源确认提示", "装之前确认" not in js and "来源可信" not in js)
+check("设置页去掉底部说教提示", "重启是进程级" not in js and "外观偏好写进设置文件" not in js)
 css = (SRC / "shell/ui/app.css").read_text(encoding="utf-8")
 check("CSS 有 slotwrap/iframe 样式", "#manageBody.slotwrap" in css and ".slotframe" in css)
 

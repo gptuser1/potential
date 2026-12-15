@@ -841,6 +841,7 @@ def _ext_payload(k, with_usage: bool = False) -> dict:
             "title": s["title"],
             "icon": s.get("icon", ""),
             "note": s.get("note", ""),
+            "group": s.get("group", "system"),
             "order": s.get("order", 100),
             "extId": e["id"],
             "url": "/ext/%s/%s" % (e["id"], s["web"]),
