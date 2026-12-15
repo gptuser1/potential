@@ -1,6 +1,6 @@
 # 当前状态
 
-> 状态：现行 · 最后核对：2026-12-13
+> 状态：现行 · 最后核对：2026-12-15
 
 本页只回答三件事：现在是什么状态、还差什么、哪些只有真机能验。
 版本怎么变记在 [CHANGELOG.md](CHANGELOG.md)，需求与验收标准在 [SPEC.md](SPEC.md)。
@@ -16,7 +16,7 @@
 | versionName | CI 注入（形如 `<短hash>-ci.<构建号>`）；本地构建回退到 `build.gradle.kts` 的缺省字符串 |
 | versionCode | `255 + CI 构建号`，单调不减 |
 | 产物 | `app/build/outputs/apk/debug/app-debug.apk` |
-| 构建 | 推 `main` 触发 `.github/workflows/foxbuild.yml`，成功后更新 `ci-latest` Release |
+| 构建 | 推 `main` 触发 `.github/workflows/ci-build.yml`，成功后更新 `ci-latest` Release |
 | 下载 | <https://github.com/gptuser1/potential/releases/tag/ci-latest> |
 
 签名使用仓库内的 `ci/debug.keystore`，保证覆盖安装保留数据；正式签名尚未引入（见 §3）。

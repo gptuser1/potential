@@ -72,7 +72,7 @@ object PyRuntime {
                     Python.start(AndroidPlatform(appCtx))
                 }
 
-                // App 只有一个版本：foxbuild 打进 APK 的 versionName。读出来传给
+                // App 只有一个版本：ci-build 打进 APK 的 versionName。读出来传给
                 // 内核，让 /state、备份、ctx.kernel 都显示实际出包版本，而不是写死值。
                 val versionName = try {
                     @Suppress("DEPRECATION")

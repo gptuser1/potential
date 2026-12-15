@@ -1,4 +1,4 @@
-name: foxbuild
+name: ci-build
 
 # 触发方式：
 #   - 手动：Actions → Build APK → Run workflow（可填 tag，留空则更新 ci-latest）
@@ -23,7 +23,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: foxbuild-${{ github.ref }}
+  group: ci-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -210,7 +210,7 @@ jobs:
           fi
 
           NOTES=$(cat <<EOF
-          Potential foxbuild.
+          Potential ci-build.
 
           - Version: ${VERSION} (versionCode ${CODE})
           - Commit: ${GITHUB_SHA}

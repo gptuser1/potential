@@ -32,7 +32,7 @@ from .logs import ExtLog
 from .registry import Registry
 
 # App 唯一版本号。真机由 bootstrap.start(version_name=...) 用 APK 的
-# versionName（foxbuild 注入）覆盖；这里的值只是沙箱/直接起内核时的回退。
+# versionName（ci-build 注入）覆盖；这里的值只是沙箱/直接起内核时的回退。
 KERNEL_VERSION = "0.8.0"
 
 STATE_IDLE = "idle"

@@ -1,6 +1,6 @@
 # 变更记录
 
-> 状态：现行 · 最后核对：2026-12-13
+> 状态：现行 · 最后核对：2026-12-15
 
 只记用户能感知的变化，按时间倒序。实现细节看 `git log`；版本号没有语义，
 取构建产物（口径见 [STATUS.md](STATUS.md) §1）。新增条目写在对应月份最上面。
@@ -14,7 +14,7 @@
 - 流式 IO：`open_stream` 支持超过 64 MB 的文件分块读写；`read()` 不带长度时读到 EOF
 - vfs 路径桥对齐原生语义：`os.access`、`os.rename`、`os.chmod`、`stat` 的 mtime 与删除行为
 - 任务状态落盘，内核启动更快
-- CI 构建迁移到 `foxbuild.yml`，版本号改由 `git describe` + 构建号注入
+- CI 构建迁移到 `ci-build.yml`，版本号改由 `git describe` + 构建号注入
 
 ## 2026-11
 

@@ -112,7 +112,7 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
     plugins_dir 与 data_dir 由 Kotlin 侧传入真实路径：
       plugins_dir = getExternalFilesDir("plugins")
       data_dir    = filesDir
-    version_name 是 APK 的 versionName（foxbuild 注入），是App唯一版本号；
+    version_name 是 APK 的 versionName（ci-build 注入），是App唯一版本号；
     真机由 Kotlin 传入，沙箱留空则用 loader 里的默认值。
     """
     global _server, _port
@@ -130,7 +130,7 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         kernel_api.register("pkg", pkgmgr.PkgFacade())
         kernel_api.register("storage", storage.StorageFacade(kernel))
         klog = kernel.log
-        # 全 App 只有一个版本：foxbuild 打进 APK 的 versionName。kotlin 读到后
+        # 全 App 只有一个版本：ci-build 打进 APK 的 versionName。kotlin 读到后
         # 传进来，覆盖 loader 的沙箱默认值，让 /state、备份、ctx.kernel 全对齐。
         if version_name:
             loader.KERNEL_VERSION = version_name
