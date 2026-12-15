@@ -118,6 +118,26 @@ jobs:
       - name: Check docs
         run: python tools/check_docs.py
 
+      # 从扩展仓库取 core-* 作为 APK 内置种子：assets/builtin 打包进 APK，
+      # 首次启动由 PyRuntime.seedBuiltins 复制到 plugins/。只快照最小内核级扩展，
+      # 之后它们从仓库自我更新，不需要重新发版。
+      - name: Seed builtin core extensions
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/ext-repo app/src/main/assets/builtin
+          git clone --depth 1 https://github.com/gptuser1/potential-extensions.git /tmp/ext-repo
+          mkdir -p app/src/main/assets/builtin
+          shopt -s nullglob
+          for d in /tmp/ext-repo/core-*; do
+            [ -d "$d" ] || continue
+            name="$(basename "$d")"
+            mkdir -p "app/src/main/assets/builtin/$name"
+            cp -r "$d"/. "app/src/main/assets/builtin/$name/"
+            rm -rf "app/src/main/assets/builtin/$name/__pycache__"
+          done
+          test -f app/src/main/assets/builtin/core-repo/manifest.json
+          ls -la app/src/main/assets/builtin
+
       - name: Build debug APK
         env:
           VERSION_CODE: ${{ env.VERSION_CODE }}

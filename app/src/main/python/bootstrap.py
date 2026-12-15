@@ -7,6 +7,7 @@ from pathlib import Path
 from shell import (
     bus,
     desktop,
+    kernel_api,
     loader,
     mount,
     pkgmgr,
@@ -119,6 +120,8 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
             return _port
 
         kernel = loader.init(plugins_dir or ".", data_dir or ".")
+        # 内核能力 facade：core 扩展经 ctx.kernel.repo 安装 zip / 检查依赖。
+        kernel_api.register("repo", repo.RepoFacade(kernel))
         klog = kernel.log
         # 全 App 只有一个版本：foxbuild 打进 APK 的 versionName。kotlin 读到后
         # 传进来，覆盖 loader 的沙箱默认值，让 /state、备份、ctx.kernel 全对齐。
@@ -148,8 +151,6 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
 
         # 桌面布局：用户拖出来的顺序，属于内核而不是任何扩展
         desktop.init(data_dir or ".", klog)
-        # 远端仓库配置：只读本地配置，不在这里发网络请求
-        repo.init(data_dir or ".", klog)
 
         # 通信三层的单例。store 落盘，bus 起派发线程，service 只是张表。
         store.init(Path(data_dir or ".") / "store.db", klog)
