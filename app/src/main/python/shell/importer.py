@@ -624,17 +624,3 @@ def create_ext(
         "message": f"已创建 {name}",
         "ext": ext.to_dict() if ext else None,
     }
-
-
-def install_json(kernel, filename: str, data: bytes) -> str:
-    """给 Kotlin 侧用的入口：吞掉异常，永远返回一段可直接塞进 JS 的 JSON。"""
-    try:
-        return json.dumps(
-            install_from_bytes(kernel, filename, data), ensure_ascii=False
-        )
-    except ImportError_ as e:
-        return json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps(
-            {"ok": False, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False
-        )

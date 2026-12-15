@@ -405,19 +405,6 @@ def _remove(path: Path):
         pass
 
 
-def restore_json(kernel, filename: str, data: bytes) -> str:
-    """给 Kotlin 侧用的入口：返回一段可直接塞进 JS 的 JSON。"""
-    try:
-        return json.dumps(
-            restore_from_bytes(kernel, filename, data), ensure_ascii=False
-        )
-    except BackupError_ as e:
-        return json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False)
-    except Exception as e:
-        return json.dumps(
-            {"ok": False, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False
-        )
-
 
 # ---------------------------------------------------------------- 内核能力 facade
 

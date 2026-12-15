@@ -4,13 +4,12 @@ Android 的真实差异不在「操作系统叫 Android」，而在这四件事�
 解释器由宿主提供、文件经 SAF 授权访问、通知走系统服务、没有可 fork 的子进程。
 这四件正好是「嵌入式」这个类别的定义。
 
-通知为什么不直接在 Python 里构造 Notification：那需要 NotificationChannel、
-PendingIntent、smallIcon、权限处理四件事，放在 Kotlin 里三十行就完了，
-Python 侧只留一个 show(extId, title, body, tag)。
-
+Kotlin 侧只保留原子宿主动作（HostBridge）：选文件 / 选目录 / 分享 / 打开外链 /
+剪贴板 / 保存下载 / 重启 / 清缓存。选择器结果经 shell.hostbridge.on_result 带回；
 Java 相关的 import 全部留在这个文件里，内核其他部分看不到 java 模块。
 """
 
+import json
 import traceback
 
 from .base import Host
@@ -27,19 +26,50 @@ class EmbeddedHost(Host):
         self._Build = jclass("android.os.Build")
         self._VERSION = jclass("android.os.Build$VERSION")
         self._MountBridge = jclass("com.potential.shell.MountBridge")
+        self._HostBridge = jclass("com.potential.shell.HostBridge")
         self._ok = True
 
     def capabilities(self) -> dict:
         return {
             "notify": True,
+            "cancel_notify": True,
+            "pick_document": True,
+            "request_mount": True,
+            "share_file": True,
+            "open_external": True,
+            "clipboard": True,
+            "save_download": True,
+            "restart_kernel": True,
+            "clear_web_cache": True,
             "mount": True,
             "pkgs": True,
-            "clearWebCache": True,
-            "pickZip": True,
-            "pickMount": True,
-            "restartKernel": True,
-            "openBrowser": True,
         }
+
+    @staticmethod
+    def _hb():
+        # 延迟导入：hostbridge 依赖 platform，避免包初始化期循环
+        from .. import hostbridge
+
+        return hostbridge
+
+    def _json_call(self, fn, *args) -> dict:
+        try:
+            raw = fn(*args)
+            return json.loads(str(raw))
+        except Exception as e:
+            traceback.print_exc()
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+    def _wait_request(self, kind: str, starter, *args) -> dict:
+        hb = self._hb()
+        rid = hb.begin(kind)
+        try:
+            starter(rid, *args)
+        except Exception as e:
+            hb.drop(rid)
+            traceback.print_exc()
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        return hb.wait(rid)
 
     def notify(self, ext_id: str, title: str, body: str, tag: str = "") -> bool:
         if not self._ok:
@@ -52,13 +82,60 @@ class EmbeddedHost(Host):
             traceback.print_exc()
             return False
 
-    def cancel(self, ext_id: str, tag: str = "") -> None:
+    def cancel_notify(self, ext_id: str, tag: str = "") -> None:
         if not self._ok:
             return
         try:
             self._Notifier.cancel(ext_id, tag or "")
         except Exception:
             traceback.print_exc()
+
+    def pick_document(self, mime: str = "*/*") -> dict:
+        return self._wait_request(
+            "pick_document",
+            lambda rid, m: self._HostBridge.pickDocument(rid, m),
+            str(mime or "*/*"),
+        )
+
+    def request_mount(self) -> dict:
+        return self._wait_request(
+            "request_mount",
+            lambda rid: self._HostBridge.requestMount(rid),
+        )
+
+    def share_file(self, path: str, mime: str = "", title: str = "") -> dict:
+        return self._json_call(
+            self._HostBridge.shareFile, str(path), str(mime or ""), str(title or "")
+        )
+
+    def open_external(self, url: str) -> bool:
+        try:
+            return bool(self._HostBridge.openExternal(str(url)))
+        except Exception:
+            traceback.print_exc()
+            return False
+
+    def clipboard(self, action: str = "read", text: str = "") -> dict:
+        return self._json_call(self._HostBridge.clipboard, str(action), str(text or ""))
+
+    def save_download(self, path: str, name: str = "", mime: str = "") -> dict:
+        return self._json_call(
+            self._HostBridge.saveDownload, str(path), str(name or ""), str(mime or "")
+        )
+
+    def restart_kernel(self) -> bool:
+        try:
+            return bool(self._HostBridge.restartKernel())
+        except Exception:
+            traceback.print_exc()
+            return False
+
+    def clear_web_cache(self) -> bool:
+        try:
+            return bool(self._HostBridge.clearWebCache())
+        except Exception:
+            traceback.print_exc()
+            return False
 
     def device(self) -> dict:
         try:

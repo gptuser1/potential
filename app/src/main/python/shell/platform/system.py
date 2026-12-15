@@ -36,13 +36,17 @@ class SystemHost(Host):
     def capabilities(self) -> dict:
         return {
             "notify": self._gui,
+            "cancel_notify": self._gui,
+            "pick_document": False,
+            "request_mount": False,
+            "share_file": False,
+            "open_external": False,
+            "clipboard": False,
+            "save_download": False,
+            "restart_kernel": False,
+            "clear_web_cache": False,
             "mount": True,
             "pkgs": False,
-            "clearWebCache": False,
-            "pickZip": False,
-            "pickMount": False,
-            "restartKernel": False,
-            "openBrowser": False,
         }
 
     def notify(self, ext_id: str, title: str, body: str, tag: str = "") -> bool:
@@ -59,7 +63,7 @@ class SystemHost(Host):
         print(f"[notify:{ext_id}] {title} — {body}", file=sys.stderr)
         return self._gui
 
-    def cancel(self, ext_id: str, tag: str = "") -> None:
+    def cancel_notify(self, ext_id: str, tag: str = "") -> None:
         self.sent = [s for s in self.sent if s["ext"] != ext_id]
 
     def device(self) -> dict:

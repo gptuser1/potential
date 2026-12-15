@@ -3,12 +3,10 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-// 原生能力由宿主声明（window.__hostCaps），页面不猜自己跑在哪个平台；
-// 没有声明时退回旧行为，直接看 Shell 桥有没有这个方法。
+// 宿主能力只认内核注入的 window.__hostCaps（来自 Host.capabilities 单一清单）；
+// 页面不猜平台，也不再自己从 Shell 桥方法反推能力。
 function cap(name){
-  const caps = window.__hostCaps;
-  if(caps && (name in caps)) return !!caps[name];
-  return !!(window.Shell && typeof window.Shell[name] === 'function');
+  return !!(window.__hostCaps && window.__hostCaps[name]);
 }
 
 function rgba(hex, a){
@@ -564,7 +562,16 @@ function closeLog(){ $('#log').classList.remove('on'); }
 async function copyLogs(){
   const txt = $('#logBody').textContent;
   try{
-    await navigator.clipboard.writeText(txt);
+    if(cap('clipboard')){
+      const d = await api('/api/host/clipboard', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({action:'write', text: txt})
+      });
+      if(!d.ok) throw new Error(d.error || '复制失败');
+    }else{
+      await navigator.clipboard.writeText(txt);
+    }
     toast('已复制');
   }catch(_){
     const r = document.createRange();
@@ -574,17 +581,27 @@ async function copyLogs(){
   }
 }
 
-function doImport(){
-  if(cap('pickZip')){
-    window.Shell.pickZip();
-    toast('选择 zip 文件…');
-  }else{
+async function doImport(){
+  if(!cap('pick_document')){
     toast('当前环境不支持文件选择');
+    return;
+  }
+  toast('选择 zip 文件…');
+  try{
+    const d = await api('/api/import/pick', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: '{}'
+    });
+    await window.__importResult(d);
+  }catch(e){
+    toast('导入失败：' + e.message, 3600);
   }
 }
 
 window.__importResult = async function(d){
   if(!d) return;
+  if(d.cancelled){ toast('已取消导入'); return; }
   if(d.need_confirm){
     const c = d.core || {};
     const abil = (c.kernel || []).join('、') || '无';
@@ -1131,18 +1148,30 @@ function renderMgMounts(){
       绝对路径与 .. 一律拦下。</div>`;
 }
 
-function doPickMount(btn){
-  if(cap('pickMount')){
-    btn && (btn.disabled = true);
-    window.Shell.pickMount();
-    toast('正在打开文件夹选择…');
-  }else{
+async function doPickMount(btn){
+  if(!cap('request_mount')){
     toast('当前环境不支持目录授权');
+    return;
+  }
+  btn && (btn.disabled = true);
+  toast('正在打开文件夹选择…');
+  try{
+    const d = await api('/api/mounts/pick', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: '{}'
+    });
+    await window.__mountResult(d);
+  }catch(e){
+    toast('挂载失败：' + e.message, 3600);
+  }finally{
+    btn && (btn.disabled = false);
   }
 }
 
 window.__mountResult = async function(d){
   if(!d) return;
+  if(d.cancelled){ toast('已取消添加目录'); return; }
   if(d.ok){
     toast('已挂载：' + (d.name || '文件夹'));
   }else{
@@ -1348,35 +1377,34 @@ async function delExtManage(id, btn){
 // ---------------------------------------------------------------- 稳定性
 
 /** 进程级重启：Python.start 一个进程只允许一次，所以只能重启整个进程。 */
-function restartRuntime(){
-  if(cap('restartKernel')){
-    toast('正在重启内核…', 4000);
-    try{ window.Shell.restartKernel(); }
-    catch(e){ toast('重启失败：' + e.message, 3600); }
-  }else{
+async function restartRuntime(){
+  if(!cap('restart_kernel')){
     toast('浏览器调试环境不支持重启运行时', 3000);
+    return;
+  }
+  toast('正在重启内核…', 4000);
+  try{
+    await api('/api/host/restart_kernel', {method:'POST'});
+  }catch(_){
+    // 进程随即退出，连接断开是正常的
   }
 }
 
-function clearWebview(btn){
-  if(cap('clearWebCache')){
-    btn && (btn.disabled = true);
-    toast('正在清理 WebView 缓存…', 3000);
-    try{ window.Shell.clearWebCache(); }
-    catch(e){
-      toast('清理失败：' + e.message, 3600);
-      btn && (btn.disabled = false);
-    }
-  }else{
+async function clearWebview(btn){
+  if(!cap('clear_web_cache')){
     toast('当前环境没有 WebView 缓存可清', 2800);
+    return;
+  }
+  btn && (btn.disabled = true);
+  toast('正在清理 WebView 缓存…', 3000);
+  try{
+    const d = await api('/api/host/clear_web_cache', {method:'POST'});
+    if(!d.ok) throw new Error(d.error || '清理失败');
+  }catch(e){
+    toast('清理失败：' + e.message, 3600);
+    btn && (btn.disabled = false);
   }
 }
-
-/** Kotlin 清完缓存后回调。重新拉一次数据，体积行才会归零。 */
-window.__webCacheCleared = function(d){
-  if(d) toast(`已清 WebView 缓存，释放 ${fmt(d.freed)}`, 2800);
-  if($('#manage').classList.contains('on')) manageLoad();
-};
 
 // ---------------------------------------------------------------- 创建扩展
 

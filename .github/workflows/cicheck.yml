@@ -1,0 +1,57 @@
+name: cicheck
+
+# ============================================================
+# 编译检查工作流模板（Android / Gradle）
+# ------------------------------------------------------------
+# 用途：改动后只想验证"能不能编过"，不需要出包、不需要签名、不需要 native。
+# 编译验证默认就走它，把活交给云端，本地不耗时间。
+# 云端环境现成、硬件和并行度远超本地，先上 CI 拿结论，而不是先在本地死磕。
+#
+# 怎么用：
+#   1. 把本文件放到项目的 .github/workflows/cicheck.yml
+#   2. 提交到一个 ci/** 形式的临时分支（如 ci/home-screen）
+#   3. push 该分支，workflow 自动触发；确认无害后再合回主分支并删临时分支
+#   4. 也可在 Actions 页面手动 workflow_dispatch 触发
+#
+# 为什么只跑 compileDebugKotlin：
+#   - 它会把 Kotlin、Compose、资源 id(R.*)、AndroidManifest 一起过一遍，
+#     覆盖绝大多数"写错就崩"的问题；
+#   - 不打包、不碰 Rust/NDK，几分钟出结果，比 assembleDebug 快得多；
+#   - 真正的出包交给 foxbuild，这个 workflow 只负责"编译这一关"。
+#
+# 触发条件：只认 ci/** 分支 + 手动触发，避免每次 push 主分支都白跑一遍。
+# 如果项目需要验证 release 变体或跑单测，按需改成 compileReleaseKotlin / test。
+
+on:
+  push:
+    branches:
+      - 'ci/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      # JDK 版本按项目需要调整：AGP 9.x 需要 17+。
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # 缓存因授权问题默认关闭，见 https://github.com/gradle/actions#licensing-notice
+          cache-disabled: true
+
+      # 需要 native 库参与编译时，在这里补 setup-ndk；纯 Kotlin 改动可以省掉。
+      - name: Compile
+        run: ./gradlew compileDebugKotlin --stacktrace

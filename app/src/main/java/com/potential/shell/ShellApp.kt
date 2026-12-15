@@ -10,6 +10,8 @@ class ShellApp : Application() {
         Notifier.init(this)
         // 挂载卷的 SAF 桥：Python 侧 Volume 经它读写用户授权的目录
         MountBridge.init(this)
+        // 原子宿主桥：选文件/选目录/分享/剪贴板等，Activity 就绪后再 attach
+        HostBridge.init(this)
         // 在 Application 而非 Activity 启动：
         // Activity 会因配置变化重建，Application 只在进程创建时执行一次
         PyRuntime.startAsync(this)

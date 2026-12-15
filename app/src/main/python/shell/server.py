@@ -12,7 +12,7 @@ import mimetypes
 import re
 import traceback
 from pathlib import Path
-from urllib.parse import parse_qs, unquote
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import manifest as mf
 from . import routes, views, watchdog
@@ -116,6 +116,183 @@ def _host_caps() -> dict:
         return {}
 
 
+# 页面调用宿主能力时的权限归属：内核页面直接放行，扩展页面按 manifest
+# permissions 校验；restart_kernel / clear_web_cache 是壳级动作，仅内核页可用。
+_HOST_CAP_PERMS = {
+    "pick_document": "storage",
+    "request_mount": "storage",
+    "share_file": "storage",
+    "open_external": "net",
+    "clipboard": "storage",
+    "save_download": "storage",
+    "restart_kernel": None,
+    "clear_web_cache": None,
+}
+
+
+def _header(headers, name: str) -> str:
+    if not headers:
+        return ""
+    try:
+        v = headers.get(name)
+        if v is not None:
+            return str(v)
+    except Exception:
+        pass
+    if isinstance(headers, dict):
+        for k, v in headers.items():
+            if str(k).lower() == name.lower():
+                return str(v or "")
+    return ""
+
+
+def _host_source(headers):
+    """来源校验：Referer 必须是内核页面（/、/lite）或某个扩展页面。"""
+    ref = _header(headers, "Referer").strip()
+    if not ref:
+        return (None, None)
+    try:
+        path = urlparse(ref).path or ""
+    except Exception:
+        return (None, None)
+    if path in ("/", "/lite") or path.startswith("/shell/"):
+        return ("shell", None)
+    m = re.match(r"^/ext/([^/]+)(?:/|$)", path)
+    if m:
+        return ("ext", m.group(1))
+    return (None, None)
+
+
+def _host_deny(k, headers, cap: str):
+    """返回拒绝原因；允许时返回 None。"""
+    kind, ext_id = _host_source(headers)
+    if kind == "shell":
+        return None
+    if kind != "ext":
+        return "调用来源校验失败：只接受内核页面或扩展页面"
+    need = _HOST_CAP_PERMS.get(cap)
+    if not need:
+        return "该操作仅限内核页面调用"
+    ext = k.get(ext_id)
+    if ext is None:
+        return f"没有这个扩展：{ext_id}"
+    perms = (ext.manifest or {}).get("permissions") or []
+    if need not in perms:
+        return f"扩展 {ext_id} 未声明 {need} 权限"
+    return None
+
+
+def _host_path_ok(k, path):
+    """分享/保存类接口只接受应用目录内的文件，防止把任意路径交给宿主。"""
+    if not isinstance(path, str) or not path:
+        return None
+    try:
+        p = Path(path).resolve()
+    except Exception:
+        return None
+    roots = []
+    for attr in ("plugins_dir", "data_dir", "extdata", "tmp_dir"):
+        v = getattr(k, attr, None)
+        if v:
+            try:
+                roots.append(Path(str(v)).resolve())
+            except Exception:
+                pass
+    for root in roots:
+        try:
+            p.relative_to(root)
+            return p
+        except ValueError:
+            continue
+    return None
+
+
+def _host_api(method, parts, body, headers) -> Response:
+    from . import platform as plat
+
+    k = kernel()
+    if not parts:
+        return error(404, "缺少宿主能力名")
+    cap = parts[0]
+    if cap not in _HOST_CAP_PERMS:
+        return error(404, f"没有这个宿主能力：{cap}")
+    if method != "POST":
+        return error(405, "宿主能力只支持 POST")
+
+    deny = _host_deny(k, headers, cap)
+    if deny:
+        return error(403, deny)
+
+    body_json = _body_json(body)
+    if body_json is None:
+        body_json = {}
+    if not isinstance(body_json, dict):
+        return error(400, "请求体必须是对象")
+
+    host = plat.get()
+    caps = host.capabilities()
+    if not caps.get(cap):
+        return json_response({"ok": False, "error": f"当前宿主不支持 {cap}"}, 400)
+
+    if cap == "pick_document":
+        res = host.pick_document(str(body_json.get("mime") or "*/*"))
+        status = 200 if (res.get("ok") or res.get("cancelled")) else 400
+        return json_response(res, status)
+
+    if cap == "request_mount":
+        res = host.request_mount()
+        status = 200 if (res.get("ok") or res.get("cancelled")) else 400
+        return json_response(res, status)
+
+    if cap == "share_file":
+        p = _host_path_ok(k, body_json.get("path"))
+        if p is None:
+            return error(403, "只能分享应用目录内的文件")
+        res = host.share_file(
+            str(p), str(body_json.get("mime") or ""), str(body_json.get("title") or "")
+        )
+        return json_response(res, 200 if res.get("ok") else 400)
+
+    if cap == "open_external":
+        url = str(body_json.get("url") or "").strip()
+        if not url:
+            return error(400, "缺少 url")
+        ok = host.open_external(url)
+        if ok:
+            return json_response({"ok": True})
+        return json_response({"ok": False, "error": "无法打开这个链接"}, 400)
+
+    if cap == "clipboard":
+        action = str(body_json.get("action") or "read")
+        if action not in ("read", "write"):
+            return error(400, "action 只能是 read 或 write")
+        res = host.clipboard(action, str(body_json.get("text") or ""))
+        return json_response(res, 200 if res.get("ok") else 400)
+
+    if cap == "save_download":
+        p = _host_path_ok(k, body_json.get("path"))
+        if p is None:
+            return error(403, "只能保存应用目录内的文件")
+        res = host.save_download(
+            str(p), str(body_json.get("name") or ""), str(body_json.get("mime") or "")
+        )
+        return json_response(res, 200 if res.get("ok") else 400)
+
+    if cap == "restart_kernel":
+        ok = bool(host.restart_kernel())
+        if ok:
+            return json_response({"ok": True})
+        return json_response({"ok": False, "error": "当前宿主不支持重启内核"}, 400)
+
+    if cap == "clear_web_cache":
+        ok = bool(host.clear_web_cache())
+        if ok:
+            return json_response({"ok": True})
+        return json_response({"ok": False, "error": "当前宿主没有 WebView 缓存可清"}, 400)
+
+    return error(404, f"没有这个宿主能力：{cap}")
+
+
 def _lite() -> Response:
     return Response(
         200,
@@ -180,6 +357,10 @@ def _api(method, parts, qs, body, headers) -> Response:
     if not parts:
         return error(404, "缺少 API 名称")
 
+    # /api/host/*   页面对原子宿主能力的统一入口（来源 + 权限门控在这里）
+    if parts[:1] == ["host"]:
+        return _host_api(method, parts[1:], body, headers)
+
     # /api/state
     if parts == ["state"]:
         return json_response({"ok": True, **_state()})
@@ -241,6 +422,32 @@ def _api(method, parts, qs, body, headers) -> Response:
         except backup.BackupError_ as e:
             return json_response({"ok": False, "error": str(e)}, 400)
 
+    # /api/restore/pick  从系统选择器挑备份 zip 后整份恢复（同一急救通道）
+    if parts == ["restore", "pick"] and method == "POST":
+        deny = _host_deny(k, headers, "pick_document")
+        if deny:
+            return error(403, deny)
+        from . import backup, hostbridge, platform as plat
+
+        res = plat.get().pick_document("application/zip,application/octet-stream,*/*")
+        if not res.get("ok"):
+            return json_response(
+                {"ok": False, "error": res.get("error") or "未选择文件",
+                 "cancelled": bool(res.get("cancelled"))},
+                200 if res.get("cancelled") else 400,
+            )
+        try:
+            data = hostbridge.read_picked(res)
+            return json_response(
+                backup.restore_from_bytes(
+                    k, str(res.get("name") or "backup.zip"), data
+                )
+            )
+        except backup.BackupError_ as e:
+            return json_response({"ok": False, "error": str(e)}, 400)
+        except OSError as e:
+            return json_response({"ok": False, "error": f"读取文件失败：{e}"}, 400)
+
     # /api/mounts   命名挂载卷（用户授权的文件夹）
     if parts[:1] == ["mounts"]:
         from . import mount
@@ -248,6 +455,26 @@ def _api(method, parts, qs, body, headers) -> Response:
         mgr = mount.get()
         if len(parts) == 1 and method == "GET":
             return json_response({"ok": True, "mounts": mgr.list()})
+        if parts == ["mounts", "pick"] and method == "POST":
+            deny = _host_deny(k, headers, "request_mount")
+            if deny:
+                return error(403, deny)
+            from . import platform as plat
+
+            res = plat.get().request_mount()
+            if not res.get("ok"):
+                return json_response(
+                    {"ok": False, "error": res.get("error") or "未选择目录",
+                     "cancelled": bool(res.get("cancelled"))},
+                    200 if res.get("cancelled") else 400,
+                )
+            try:
+                out = mgr.add(
+                    res.get("name") or "volume", res.get("uri"), "ro"
+                )
+            except (ValueError, TypeError) as e:
+                return error(400, str(e))
+            return json_response(out)
         if parts == ["mounts", "add"] and method == "POST":
             body_json = _body_json(body) or {}
             try:
@@ -495,6 +722,32 @@ def _api(method, parts, qs, body, headers) -> Response:
                 return error(500, f"读图标失败：{e.strerror}")
 
         return error(404, f"不认识的操作 {action}")
+
+    if parts == ["import", "pick"] and method == "POST":
+        deny = _host_deny(k, headers, "pick_document")
+        if deny:
+            return error(403, deny)
+        from . import importer, platform as plat
+
+        res = plat.get().pick_document("application/zip,application/octet-stream,*/*")
+        if not res.get("ok"):
+            return json_response(
+                {"ok": False, "error": res.get("error") or "未选择文件",
+                 "cancelled": bool(res.get("cancelled"))},
+                200 if res.get("cancelled") else 400,
+            )
+        from . import hostbridge
+
+        try:
+            data = hostbridge.read_picked(res)
+            result = importer.install_from_bytes(
+                k, str(res.get("name") or "upload.zip"), data
+            )
+        except importer.ImportError_ as e:
+            return json_response({"ok": False, "error": str(e)}, 400)
+        except OSError as e:
+            return json_response({"ok": False, "error": f"读取文件失败：{e}"}, 400)
+        return json_response(result)
 
     if parts == ["import"] and method == "POST":
         from . import importer

@@ -77,7 +77,7 @@ class Notify:
         return self._p.notify(self._ext, str(title), str(body), str(tag or ""))
 
     def cancel(self, tag: str = "") -> None:
-        self._p.cancel(self._ext, str(tag or ""))
+        self._p.cancel_notify(self._ext, str(tag or ""))
 
 
 class TaskAPI:

@@ -16,7 +16,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
-import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
 import android.view.Gravity
@@ -97,24 +96,47 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var pendingExt: String? = null
 
-    private val pickZip =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) importZip(uri)
-        }
+    /** 当前等待系统文件选择器返回的 HostBridge request id。 */
+    private var pendingPickReq: String? = null
 
-    private val pickBackup =
+    /** 当前等待 SAF 目录授权的 HostBridge request id。 */
+    private var pendingMountReq: String? = null
+
+    /**
+     * 通用文档选择：只把 URI 与元数据交回 Python，不按用途分成
+     * pickZip / pickBackup。选完由内核路由决定安装、恢复还是别的业务。
+     */
+    private val pickDoc =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) restoreZip(uri)
+            val reqId = pendingPickReq
+            pendingPickReq = null
+            if (reqId == null) return@registerForActivityResult
+            if (uri == null) {
+                HostBridge.deliver(reqId, HostBridge.cancelledJson())
+                return@registerForActivityResult
+            }
+            thread(name = "host-pick") {
+                HostBridge.deliver(reqId, HostBridge.stageDocument(uri))
+            }
         }
 
     /**
      * SAF 目录授权：选一个文件夹，拿到长期可读写的 treeUri。
-     * takePersistableUriPermission 是关键——不调它，重启后授权就失效，
-     * 挂载卷会退化成 MountGone 替身。
+     * takePersistableUriPermission 的关键性在 HostBridge.stageMount 里，
+     * 不调用它重启后授权就失效，挂载卷会退化成 MountGone 替身。
      */
     private val pickMount =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            if (uri != null) grantMount(uri)
+            val reqId = pendingMountReq
+            pendingMountReq = null
+            if (reqId == null) return@registerForActivityResult
+            if (uri == null) {
+                HostBridge.deliver(reqId, HostBridge.cancelledJson())
+                return@registerForActivityResult
+            }
+            thread(name = "host-mount") {
+                HostBridge.deliver(reqId, HostBridge.stageMount(uri))
+            }
         }
 
     /** WebView 里 <input type="file"> 的回调，选择结束或取消都要回传一次。 */
@@ -151,6 +173,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        HostBridge.attach(this)
 
         root = FrameLayout(this)
         root.setBackgroundColor(Color.parseColor(BG))
@@ -899,77 +922,115 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun pickZip() {
-            if (!deskPage) return          // 扩展不许弹宿主的选择器
-            runOnUiThread {
-                try {
-                    pickZip.launch(
-                        arrayOf("application/zip", "application/octet-stream", "*/*")
-                    )
-                } catch (t: Throwable) {
-                    Log.e(TAG, "launch picker failed", t)
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun pickBackup() {
-            if (!deskPage) return
-            runOnUiThread {
-                try {
-                    pickBackup.launch(
-                        arrayOf("application/zip", "application/octet-stream", "*/*")
-                    )
-                } catch (t: Throwable) {
-                    Log.e(TAG, "launch backup picker failed", t)
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun pickMount() {
-            if (!deskPage) return
-            runOnUiThread {
-                try {
-                    this@MainActivity.pickMount.launch(null)
-                } catch (t: Throwable) {
-                    Log.e(TAG, "launch mount picker failed", t)
-                }
-            }
-        }
-
-        @JavascriptInterface
         fun version(): String = PyRuntime.statusLine()
 
-        /** T7.2：整进程重启，等价于「销毁解释器 → 重建 → 重载扩展」。 */
+        // ---- 旧方法兼容一个版本：新页面走 /api/host/* + /api/import/pick 等内核接口 ----
+
+        @Deprecated("旧桥保留一个版本：内部转发到统一的 pick_document")
+        @JavascriptInterface
+        fun pickZip() {
+            legacyPick("import")
+        }
+
+        @Deprecated("旧桥保留一个版本：内部转发到统一的 pick_document")
+        @JavascriptInterface
+        fun pickBackup() {
+            legacyPick("restore")
+        }
+
+        @Deprecated("旧桥保留一个版本：内部转发到统一的 request_mount")
+        @JavascriptInterface
+        fun pickMount() {
+            legacyPick("mount")
+        }
+
+        @Deprecated("旧桥保留一个版本：请使用内核 /api/host/restart_kernel")
         @JavascriptInterface
         fun restartKernel() {
             if (!deskPage) return
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) restartRuntime()
-            }
+            HostBridge.restartKernel()
         }
 
-        /** T7.3：清 WebView 缓存，完成后回调页面刷新体积。 */
+        @Deprecated("旧桥保留一个版本：请使用内核 /api/host/clear_web_cache")
         @JavascriptInterface
         fun clearWebCache() {
             if (!deskPage) return
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) clearWebCacheNow()
-            }
+            HostBridge.clearWebCache()
         }
 
-        /** 降级页用：把完整界面交给系统浏览器。 */
+        @Deprecated("旧桥保留一个版本：请使用内核 /api/host/open_external")
         @JavascriptInterface
         fun openBrowser() {
             if (!deskPage) return
             val port = PyRuntime.port
-            if (port <= 0) return
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                openExternal(Uri.parse("http://127.0.0.1:$port/"))
+            if (port > 0) HostBridge.openExternal("http://127.0.0.1:$port/")
+        }
+
+        private fun legacyPick(kind: String) {
+            if (!deskPage) return          // 扩展不许弹宿主的选择器
+            thread(name = "host-legacy-$kind") {
+                val out = try {
+                    Python.getInstance().getModule("shell.hostbridge")
+                        .callAttr("legacy_pick", kind).toString()
+                } catch (t: Throwable) {
+                    Log.e(TAG, "legacy $kind failed", t)
+                    return@thread
+                }
+                try {
+                    val obj = org.json.JSONObject(out)
+                    val cb = obj.optString("callback", "")
+                    val json = obj.optString("json", "{}")
+                    if (cb.isEmpty()) return@thread
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            desk.evaluateJavascript(
+                                "window.$cb && window.$cb($json)", null
+                            )
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "legacy callback parse failed", t)
+                }
             }
         }
+    }
+
+    /** HostBridge 的文档选择入口（主线程调用）。 */
+    fun launchPickDocument(reqId: String, mime: String) {
+        pendingPickReq = reqId
+        val list = mime.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val types = if (list.isEmpty()) arrayOf("*/*") else list.toTypedArray()
+        try {
+            pickDoc.launch(types)
+        } catch (t: Throwable) {
+            pendingPickReq = null
+            Log.e(TAG, "launch document picker failed", t)
+            HostBridge.deliver(reqId, HostBridge.errorJson("打不开文件选择器"))
+        }
+    }
+
+    /** HostBridge 的目录授权入口（主线程调用）。 */
+    fun launchRequestMount(reqId: String) {
+        pendingMountReq = reqId
+        try {
+            pickMount.launch(null)
+        } catch (t: Throwable) {
+            pendingMountReq = null
+            Log.e(TAG, "launch mount picker failed", t)
+            HostBridge.deliver(reqId, HostBridge.errorJson("打不开目录选择器"))
+        }
+    }
+
+    /** 宿主桥触发重启（HostBridge 已切到主线程）。 */
+    fun restartFromHost() {
+        if (!isFinishing && !isDestroyed) restartRuntime()
+    }
+
+    /** 宿主桥触发清缓存（HostBridge 已切到主线程）。 */
+    fun clearWebCacheFromHost() {
+        if (!isFinishing && !isDestroyed) clearWebCacheNow()
     }
 
     // ---------------------------------------------------------------- 稳定性
@@ -1046,15 +1107,8 @@ class MainActivity : AppCompatActivity() {
             this, "已清理 WebView 缓存，释放 ${fmtBytes(freed)}", Toast.LENGTH_SHORT
         ).show()
 
+        // 页面重新加载即可看到新体积；释放量由原生 Toast 告知
         if (PyRuntime.port > 0) desk.loadUrl(deskUrl())
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (isFinishing || isDestroyed) return@postDelayed
-            desk.evaluateJavascript(
-                "window.__webCacheCleared && window.__webCacheCleared(" +
-                    "{\"before\":$before,\"after\":$after,\"freed\":$freed})",
-                null
-            )
-        }, 600)
     }
 
     private fun dirSize(f: File): Long {
@@ -1082,109 +1136,6 @@ class MainActivity : AppCompatActivity() {
         else String.format(Locale.US, "%.1f %s", v, units[i])
     }
 
-    // ---------------------------------------------------------------- 导入
-
-    private fun importZip(uri: Uri) {
-        thread(name = "import-zip") {
-            val json = try {
-                val name = queryName(uri) ?: "upload.zip"
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("打不开这个文件")
-
-                if (bytes.size > MAX_ZIP) {
-                    throw IllegalStateException(
-                        "文件 ${bytes.size / 1048576} MB，超过 32 MB 上限"
-                    )
-                }
-
-                val py = Python.getInstance()
-                val kernel = py.getModule("shell.loader").callAttr("kernel")
-                py.getModule("shell.importer")
-                    .callAttr("install_json", kernel, name, bytes)
-                    .toString()
-            } catch (t: Throwable) {
-                Log.e(TAG, "import failed", t)
-                """{"ok":false,"error":${quote(t.message ?: t.javaClass.simpleName)}}"""
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                desk.evaluateJavascript(
-                    "window.__importResult && window.__importResult($json)", null
-                )
-            }
-        }
-    }
-
-    private fun queryName(uri: Uri): String? = try {
-        contentResolver.query(uri, null, null, null, null)?.use { c ->
-            val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (i >= 0 && c.moveToFirst()) c.getString(i) else null
-        }
-    } catch (t: Throwable) {
-        null
-    }
-
-    // ---------------------------------------------------------------- 挂载卷授权
-
-    private fun grantMount(uri: Uri) {
-        thread(name = "grant-mount") {
-            val json = try {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                contentResolver.takePersistableUriPermission(uri, flags)
-
-                val py = Python.getInstance()
-                val suggested = MountBridge.suggestName(uri.toString())
-                // add_json 返回 JSON 字符串；直接 toString() 会拿到 Python repr，
-                // 拼进 evaluateJavascript 就是语法错误。
-                py.getModule("shell.mount").callAttr("get")
-                    .callAttr("add_json", suggested, uri.toString(), "ro")
-                    .toString()
-            } catch (t: Throwable) {
-                Log.e(TAG, "grant mount failed", t)
-                """{"ok":false,"error":${quote(t.message ?: t.javaClass.simpleName)}}"""
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                desk.evaluateJavascript(
-                    "window.__mountResult && window.__mountResult($json)", null
-                )
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------- 恢复备份
-
-    private fun restoreZip(uri: Uri) {
-        thread(name = "restore-zip") {
-            val json = try {
-                val name = queryName(uri) ?: "backup.zip"
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("打不开这个文件")
-
-                if (bytes.size > MAX_ZIP) {
-                    throw IllegalStateException(
-                        "文件 ${bytes.size / 1048576} MB，超过 32 MB 上限"
-                    )
-                }
-
-                val py = Python.getInstance()
-                val kernel = py.getModule("shell.loader").callAttr("kernel")
-                py.getModule("shell.backup")
-                    .callAttr("restore_json", kernel, name, bytes)
-                    .toString()
-            } catch (t: Throwable) {
-                Log.e(TAG, "restore failed", t)
-                """{"ok":false,"error":${quote(t.message ?: t.javaClass.simpleName)}}"""
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                desk.evaluateJavascript(
-                    "window.__restoreResult && window.__restoreResult($json)", null
-                )
-            }
-        }
-    }
 
     // ---------------------------------------------------------------- 生命周期
 
@@ -1233,6 +1184,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        HostBridge.detach(this)
         if (customView != null) hideCustomView()
         stack.forEach { closePage(it) }
         stack.clear()
@@ -1253,7 +1205,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "MainActivity"
         private const val BG = "#0B0D10"
-        private const val MAX_ZIP = 32 * 1024 * 1024
 
         /** 同时开着的扩展页上限。再多几乎都是误触堆出来的。 */
         private const val MAX_STACK = 6
@@ -1273,21 +1224,4 @@ class MainActivity : AppCompatActivity() {
             "file", "content", "javascript", "about", "data", "blob"
         )
     }
-}
-
-/** 把 Java 字符串安全地塞进 JS 字面量。 */
-private fun quote(s: String): String {
-    val sb = StringBuilder("\"")
-    for (c in s) {
-        when {
-            c == '"' -> sb.append("\\\"")
-            c == '\\' -> sb.append("\\\\")
-            c == '\n' -> sb.append("\\n")
-            c == '\r' -> sb.append("\\r")
-            c == '\t' -> sb.append("\\t")
-            c < ' ' -> sb.append(String.format("\\u%04x", c.code))
-            else -> sb.append(c)
-        }
-    }
-    return sb.append('"').toString()
 }

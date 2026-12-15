@@ -57,7 +57,7 @@ NAV_JS = r"""
     },
     isRoot: function(){ var c = cur(); return !!c && !!c.root; },
     hasNext: function(){ var c = cur(); return !!c && !!c.next; },
-    IS_DESK: !!S.pickZip,
+    IS_DESK: !!window.__hostCaps,
     // 桌面 DOM 层用：按当前打开的面板把栈重建成 chain（id/next/onOpen/onBack 数组）
     resync: function(chain){
       var same = chain.length === stack.length && chain.every(function(c, i){

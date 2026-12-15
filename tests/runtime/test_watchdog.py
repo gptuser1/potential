@@ -279,9 +279,9 @@ status, html = textcall("GET", "/")
 eq("首页 200", status, 200)
 check("有重启运行时入口", "重启运行时" in html)
 check("有 stopped 文案", "已停止" in html)
-check("页面调 restartKernel", "restartKernel" in html)
-check("页面调 clearWebCache", "clearWebCache" in html)
-check("页面接收清理回调", "__webCacheCleared" in html)
+check("页面走内核重启接口", "/api/host/restart_kernel" in html)
+check("页面走内核清缓存接口", "/api/host/clear_web_cache" in html)
+check("页面从宿主能力清单取开关", "window.__hostCaps && window.__hostCaps[name]" in html)
 
 # ---------------------------------------------------------------- Kotlin 接线
 
@@ -292,9 +292,10 @@ app = (ROOT / "app/src/main/java/com/potential/shell/ShellApp.kt").read_text(enc
 boot = (SRC / "bootstrap.py").read_text(encoding="utf-8")
 
 check("WebView 走 LOAD_NO_CACHE", "LOAD_NO_CACHE" in kt)
-check("桥暴露 restartKernel", "fun restartKernel()" in kt)
+host_kt = (ROOT / "app/src/main/java/com/potential/shell/HostBridge.kt").read_text(encoding="utf-8")
+check("原子桥暴露 restartKernel", "fun restartKernel()" in host_kt)
 check("重启走进程重建", "makeRestartActivityTask" in kt and "exit(0)" in kt)
-check("桥暴露 clearWebCache", "fun clearWebCache()" in kt)
+check("原子桥暴露 clearWebCache", "fun clearWebCache()" in host_kt)
 check(
     "清缓存覆盖 Cookie / Storage / WebViewDatabase",
     all(x in kt for x in ("CookieManager", "WebStorage", "WebViewDatabase")),

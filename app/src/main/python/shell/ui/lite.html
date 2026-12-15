@@ -73,8 +73,19 @@ var inApp = false;
 function $(id){ return document.getElementById(id); }
 function has(name){
   var caps = window.__hostCaps;
-  if(caps && (name in caps)) return !!caps[name];
-  return !!(window.Shell && typeof window.Shell[name] === 'function');
+  return !!(caps && caps[name]);
+}
+function postJson(path, body, cb){
+  var x = new XMLHttpRequest();
+  x.open('POST', path, true);
+  x.setRequestHeader('Content-Type', 'application/json');
+  x.onreadystatechange = function(){
+    if(x.readyState !== 4) return;
+    var d = null;
+    try{ d = JSON.parse(x.responseText); }catch(_){}
+    cb(d, x.status);
+  };
+  x.send(JSON.stringify(body || {}));
 }
 function msg(text, warn){
   var el = $('msg');
@@ -91,8 +102,13 @@ function fmtBytes(n){
 
 function openFull(){
   if(inApp){
-    if(has('openBrowser')) window.Shell.openBrowser();
-    else msg('当前 App 版本缺少打开浏览器的接口，请直接手动打开浏览器', true);
+    if(has('open_external')){
+      postJson('/api/host/open_external', {url: location.origin + '/'}, function(d){
+        if(!d || !d.ok) msg('打开失败：' + ((d && d.error) || '未知原因'), true);
+      });
+    }else{
+      msg('当前 App 版本缺少打开浏览器的接口，请直接手动打开浏览器', true);
+    }
     return;
   }
   if(chromeMajor > 0 && chromeMajor < 87){
@@ -104,30 +120,40 @@ function openFull(){
 
 function doImport(){
   if(!inApp){ msg('导入扩展需要在 App 内操作', true); return; }
-  if(!has('pickZip')){ msg('当前 App 版本不支持导入', true); return; }
-  window.Shell.pickZip();
+  if(!has('pick_document')){ msg('当前 App 版本不支持导入', true); return; }
+  msg('选择 zip 文件…');
+  postJson('/api/import/pick', {}, function(d){
+    window.__importResult(d || {ok:false, error:'请求失败'});
+  });
 }
 
 function doMount(){
   if(!inApp){ msg('添加挂载目录需要在 App 内操作', true); return; }
-  if(!has('pickMount')){ msg('当前 App 版本不支持目录授权', true); return; }
-  window.Shell.pickMount();
+  if(!has('request_mount')){ msg('当前 App 版本不支持目录授权', true); return; }
+  msg('正在打开文件夹选择…');
+  postJson('/api/mounts/pick', {}, function(d){
+    window.__mountResult(d || {ok:false, error:'请求失败'});
+  });
 }
 
 function doRestart(){
   if(!inApp){ msg('重启内核需要在 App 内操作', true); return; }
-  if(!has('restartKernel')){ msg('当前 App 版本不支持重启', true); return; }
+  if(!has('restart_kernel')){ msg('当前 App 版本不支持重启', true); return; }
   if(!confirm('重启会中断当前浏览器页面，确定继续？')) return;
   msg('正在重启内核…');
-  window.Shell.restartKernel();
+  postJson('/api/host/restart_kernel', {}, function(d){
+    if(d && !d.ok) msg('重启失败：' + (d.error || '未知原因'), true);
+  });
 }
 
 function doClearCache(){
   if(!inApp){ msg('清理 App WebView 缓存需要在 App 内操作', true); return; }
-  if(!has('clearWebCache')){ msg('当前 App 版本不支持清理缓存', true); return; }
+  if(!has('clear_web_cache')){ msg('当前 App 版本不支持清理缓存', true); return; }
   if(!confirm('只清理 App 内 WebView 缓存，不影响浏览器缓存；清理后 App 页面会重新加载。继续？')) return;
   msg('正在清理…');
-  window.Shell.clearWebCache();
+  postJson('/api/host/clear_web_cache', {}, function(d){
+    if(d && !d.ok) msg('清理失败：' + (d.error || '未知原因'), true);
+  });
 }
 
 function refresh(){
@@ -156,6 +182,7 @@ function refresh(){
 
 window.__importResult = function(d){
   if(!d) return;
+  if(d.cancelled){ msg('已取消导入'); return; }
   if(d.ok) msg(d.message || '导入成功；浏览器页面刷新后可见');
   else msg('导入失败：' + (d.error || '未知原因'), true);
   refresh();
@@ -163,20 +190,17 @@ window.__importResult = function(d){
 
 window.__mountResult = function(d){
   if(!d) return;
+  if(d.cancelled){ msg('已取消添加目录'); return; }
   if(d.ok) msg('已挂载：' + (d.name || '文件夹') + '；浏览器页面刷新后可见');
   else msg('挂载失败：' + (d.error || '未知原因'), true);
   refresh();
-};
-
-window.__webCacheCleared = function(d){
-  if(d) msg('已清理 App WebView 缓存，释放 ' + fmtBytes(d.freed));
 };
 
 (function(){
   var ua = navigator.userAgent || '';
   var m = /Chrome\/(\d+)/.exec(ua);
   chromeMajor = m ? parseInt(m[1], 10) : 0;
-  inApp = has('pickZip') || has('openBrowser');
+  inApp = has('pick_document') || has('open_external');
 
   $('wv').textContent = chromeMajor ? ('Chromium ' + chromeMajor) : '未知版本';
   if(inApp){
