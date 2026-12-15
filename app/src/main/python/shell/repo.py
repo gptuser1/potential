@@ -397,17 +397,26 @@ def _candidates(raw: str, use_active=True) -> list:
     for u in out:
         if u not in seen:
             seen.append(u)
-    if use_active and _active:
-        kind, value = _active
-        head = []
-        if kind == "prefix":
-            head = [u for u in seen if u.startswith(value)]
-        else:
-            base = _raw_base()
-            if raw.startswith(base):
-                hot = value + raw[len(base):]
-                head = [hot] if hot in seen else []
-        seen = head + [u for u in seen if u not in head]
+    if use_active:
+        # 顺序：测速最优 → 上次成功的记忆 → 直连 → jsDelivr → 内置镜像。
+        # 两者都只在下载文件时生效；刷新 index 用 use_active=False 保持基准行为。
+        best = _service_best_mirror()
+        if best:
+            hot = _apply_mirror(best, raw)
+            if hot in seen:
+                seen.remove(hot)
+            seen.insert(0, hot)
+        if _active:
+            kind, value = _active
+            head = []
+            if kind == "prefix":
+                head = [u for u in seen if u.startswith(value)]
+            else:
+                base = _raw_base()
+                if raw.startswith(base):
+                    hot = value + raw[len(base):]
+                    head = [hot] if hot in seen else []
+            seen = head + [u for u in seen if u not in head]
     return seen
 
 
@@ -420,6 +429,31 @@ def _remember(used: str, raw: str) -> None:
     rel = raw[len(base):]
     if used.endswith("/" + rel):
         _active = ("base", used[: -len(rel)])
+
+
+def _service_best_mirror():
+    """弱依赖取测速扩展的最优镜像前缀；任何环节拿不到都返回 None。
+
+    gh-mirror-bench 是可选扩展：没装、没测过、服务未注册、返回值异常，
+    都静默降级到内置线路，不影响仓库下载。用 service.optional() 而非 get()，
+    因为 bootstrap 里 service.init() 晚于 repo.init()，且内核侧的下载可能发生在
+    service 尚未初始化的早期（如沙箱直调 repo.refresh()）。
+    """
+    try:
+        from . import service
+        svc = service.optional()
+        if svc is None:
+            return None
+        res = svc.call("gh-mirror-bench.mirror", "best")
+        if not isinstance(res, dict) or not res.get("ok"):
+            return None
+        mirror = res.get("mirror")
+        if not isinstance(mirror, str) or not mirror:
+            return None
+        return _clean_mirror(mirror, fallback="")
+    except Exception:
+        # ServiceNotFound / ServiceError / 初始化时序问题：一律走现有逻辑
+        return None
 
 
 def _bust(url: str) -> str:

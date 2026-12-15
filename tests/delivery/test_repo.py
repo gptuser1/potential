@@ -231,6 +231,28 @@ eq("内置镜像可直接选", repo.get_config()["mirror"], "https://my.proxy/")
 eq("内置镜像线路", repo.get_config()["source"], "mirror")
 repo.set_config(source="auto", mirror="")
 
+# 测速扩展的镜像 service 弱依赖注入
+from shell import service as svc_mod  # noqa: E402
+
+raw_gh = "https://raw.githubusercontent.com/gptuser1/potential-extensions/main/x.py"
+svc = svc_mod.init()
+check("无测速服务时首个候选仍为直连", repo._candidates(raw_gh)[0] == raw_gh)
+svc.provide("gh-mirror-bench.mirror", {"best": lambda: {
+    "ok": True, "mirror": "https://fast.example/", "eq": 0.2, "at": 1, "age": 1,
+}}, "test-bench")
+eq("测速镜像插到候选最前", repo._candidates(raw_gh)[0],
+   "https://fast.example/" + raw_gh)
+check("测速镜像不重复", repo._candidates(raw_gh).count("https://fast.example/" + raw_gh) == 1)
+# 服务报 ok=false 时降级到直连
+svc.withdraw("gh-mirror-bench.mirror", "test-bench")
+svc.provide("gh-mirror-bench.mirror", {"best": lambda: {"ok": False, "reason": "stale"}}, "test-bench")
+eq("测速无结果时降级直连", repo._candidates(raw_gh)[0], raw_gh)
+# 服务抛异常时降级，不影响仓库下载
+svc.withdraw("gh-mirror-bench.mirror", "test-bench")
+svc.provide("gh-mirror-bench.mirror", {"best": lambda: (_ for _ in ()).throw(RuntimeError("boom"))}, "test-bench")
+eq("测速服务异常时降级直连", repo._candidates(raw_gh)[0], raw_gh)
+svc.withdraw("gh-mirror-bench.mirror", "test-bench")
+
 for bad in (
     {"url": "http://example.com/x"},
     {"branch": "../main"},
