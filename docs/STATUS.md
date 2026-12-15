@@ -16,7 +16,7 @@
 | versionName | CI 注入（形如 `<短hash>-ci.<构建号>`）；本地构建回退到 `build.gradle.kts` 的缺省字符串 |
 | versionCode | `255 + CI 构建号`，单调不减 |
 | 产物 | `app/build/outputs/apk/debug/app-debug.apk` |
-| 构建 | 推 `main` 触发 `.github/workflows/ci-build.yml`，成功后更新 `ci-latest` Release |
+| 构建 | Actions 手动触发或推 `v*` tag 触发 `.github/workflows/ci-build.yml`，成功后更新 `ci-latest` 或对应 tag 的 Release |
 | 下载 | <https://github.com/gptuser1/potential/releases/tag/ci-latest> |
 
 签名使用仓库内的 `ci/debug.keystore`，保证覆盖安装保留数据；正式签名尚未引入（见 §3）。
@@ -30,7 +30,7 @@
 | 运行时 | Chaquopy，CPython 3.10 |
 | 打包依赖 | `requests`、`pillow`，构建期解析后打进 APK |
 | 完整界面门槛 | Chromium 87；低于门槛自动进入 `/lite` 降级页 |
-| 内置扩展 | 无；扩展全部来自 `gptuser1/potential-extensions` |
+| 内置扩展 | APK 内置 `core-repo`、`core-backup`、`core-pkg`、`core-storage` 种子；其余扩展来自 `gptuser1/potential-extensions` |
 
 ## 3. 待办
 

@@ -7,6 +7,9 @@
 
 ## 2026-12
 
+- 内核级扩展：`type=core` + `ctx.kernel` 能力门控，仓库/备份/运行时包/存储管理迁为可热更新 core 扩展
+- 宿主桥收敛：页面统一经 `/api/host/*` 调用原子宿主能力（选文件/目录、分享、剪贴板等），按来源与扩展权限门控
+- 构建工作流对齐为 `ci-build.yml` / `ci-check.yml`
 - 测试按 scope 重组为 `runtime` / `storage` / `delivery` / `ui`，统一入口 `tests/run.py`
 - 共享区接口由 `store` 更名为 `shared`，权限名同步，不保留旧别名
 - WebView 低于 Chromium 87 时进入 `/lite` 降级页：导入 zip、选目录、重启内核、清缓存、打开浏览器保留在原生侧，扩展页交外部浏览器
