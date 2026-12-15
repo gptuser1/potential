@@ -19,6 +19,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -231,7 +232,23 @@ def restore_from_bytes(kernel, filename: str, data: bytes) -> dict:
         )
 
         kernel.scan()
-        loaded = kernel.restore()
+        # 内核级扩展同样随备份恢复：它们不在 lastRunning 里靠 restore 拉起，
+        # 必须显式 load_cores，否则恢复后 core 服务/设置子页全部消失。
+        # 但 load_cores 成功加载会重写 state.json（此时 _running 只有 core），
+        # 把备份里的 lastRunning 覆盖掉，随后的 restore 就找不到 app 扩展了；
+        # 先留住备份的 state.json，load_cores 之后再写回。
+        state_path = Path(kernel.data_dir) / "state.json"
+        try:
+            state_text = state_path.read_text(encoding="utf-8")
+        except OSError:
+            state_text = None
+        loaded = kernel.load_cores()
+        if state_text is not None:
+            try:
+                state_path.write_text(state_text, encoding="utf-8")
+            except OSError:
+                pass
+        loaded += kernel.restore()
 
         kernel.log.info(
             f"已恢复备份：{len(restored)} 个扩展，重新加载 {loaded} 个"
@@ -400,3 +417,64 @@ def restore_json(kernel, filename: str, data: bytes) -> str:
         return json.dumps(
             {"ok": False, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False
         )
+
+
+# ---------------------------------------------------------------- 内核能力 facade
+
+
+class BackupFacade:
+    """备份/恢复内核原语，供 core-backup 内核级扩展经 ctx.kernel.backup 调用。
+
+    业务（页面、任务编排、未来的克隆/加密）在扩展里；这里只做两件必须由内核
+    做的事：按内核数据布局打包、卸载并替换全部扩展与数据后重新拉起来。
+    """
+
+    def __init__(self, kernel):
+        self._k = kernel
+        self._busy = threading.Lock()
+        self._seq = 0
+        self._last = None
+
+    def create(self) -> dict:
+        if not self._busy.acquire(blocking=False):
+            raise BackupError_("已有备份或恢复任务在进行中")
+        try:
+            return create(self._k)
+        finally:
+            self._busy.release()
+
+    def restore(self, filename: str, data: bytes) -> dict:
+        # 恢复会卸载全部扩展（包括调用方 core-backup 自己），调用时必须来自
+        # 扩展的后台线程，不能挂在看门狗计时的 HTTP handler 里。
+        if not self._busy.acquire(blocking=False):
+            raise BackupError_("已有备份或恢复任务在进行中")
+        self._seq += 1
+        seq = self._seq
+        try:
+            try:
+                res = restore_from_bytes(self._k, filename, data or b"")
+            except BackupError_ as e:
+                self._last = {"seq": seq, "ok": False, "error": str(e),
+                              "at": int(time.time())}
+                raise
+            except Exception as e:
+                self._last = {"seq": seq, "ok": False,
+                              "error": f"{type(e).__name__}: {e}",
+                              "at": int(time.time())}
+                raise
+            self._last = {
+                "seq": seq,
+                "ok": True,
+                "message": res.get("message", ""),
+                "exts": res.get("exts", []),
+                "loaded": res.get("loaded", 0),
+                "at": int(time.time()),
+            }
+            return res
+        finally:
+            self._busy.release()
+
+    def last_restore(self):
+        """最近一次恢复的结果（成功或失败都在），供重载后的扩展轮询取回。"""
+        last = self._last
+        return dict(last) if isinstance(last, dict) else None

@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from shell import (
+    backup,
     bus,
     desktop,
     kernel_api,
@@ -122,6 +123,8 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         kernel = loader.init(plugins_dir or ".", data_dir or ".")
         # 内核能力 facade：core 扩展经 ctx.kernel.repo 安装 zip / 检查依赖。
         kernel_api.register("repo", repo.RepoFacade(kernel))
+        # core 扩展经 ctx.kernel.backup 生成/恢复全量备份。
+        kernel_api.register("backup", backup.BackupFacade(kernel))
         klog = kernel.log
         # 全 App 只有一个版本：foxbuild 打进 APK 的 versionName。kotlin 读到后
         # 传进来，覆盖 loader 的沙箱默认值，让 /state、备份、ctx.kernel 全对齐。

@@ -636,7 +636,7 @@ let MEDIT = null;                   // 正在重命名的卷名
 
 const MSUB_TITLE = {
   exts: '管理扩展', kernel: '内核参数', store: '存储',
-  backup: '备份与恢复', about: '关于', pers: '个性化', topo: '通信拓扑',
+  about: '关于', pers: '个性化', topo: '通信拓扑',
   mounts: '挂载卷', pkgs: '运行时包',
 };
 
@@ -728,7 +728,6 @@ function renderManage(){
   if(MSUB === 'exts') return renderMgExts(conf);
   if(MSUB === 'kernel') return renderMgKernel(conf);
   if(MSUB === 'store') return mgStoreLoad();
-  if(MSUB === 'backup') return renderMgBackup();
   if(MSUB === 'pers') return renderMgPers(conf);
   if(MSUB === 'topo') return mgTopoLoad();
   if(MSUB === 'mounts') return renderMgMounts();
@@ -792,7 +791,6 @@ function renderMgRoot(conf){
         total ? fmt(total) : '', "mgGo('store')"),
       cap('mount') ? setRow('◫', '挂载卷', '把授权的文件夹映射成扩展可见的卷',
         (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '', "mgGo('mounts')") : '',
-      setRow('⤓', '备份与恢复', '全量备份、整份恢复、换机迁移', '', "mgGo('backup')"),
     ]),
     setGroup('个性化', [
       setRow('◈', '外观与桌面', '主题 / 视图 / 图标密度 / 字体 / 分组',
@@ -1545,27 +1543,6 @@ async function pkgClearCache(btn){
   if(btn) btn.disabled = false;
 }
 
-// ---------------------------------------------------------------- 二级页：备份
-
-function renderMgBackup(){
-  $('#manageBody').innerHTML = `
-    <div class="sh"><span>全量备份</span><em>整份替换</em></div>
-    <div class="srow bkbox">
-      <div class="shd"><b>备份文件</b><span>迁移 / 换机</span></div>
-      <div class="smeta">扩展代码 + 数据 + 桌面布局 + 共享存储</div>
-      <div class="sacts">
-        <button onclick="makeBackup(this)">生成备份</button>
-        <button onclick="pickRestore()">从备份恢复</button>
-        <input type="file" id="bkFile" accept=".zip,application/zip"
-          style="display:none" onchange="restoreFile(this)">
-      </div>
-      <div class="snote" id="bkOut"></div>
-    </div>
-    <div class="snote">恢复会停掉全部扩展并整份替换，当前内容不再保留；
-      备份落在 plugins 同级的 backups/ 目录，可在文件管理器里取走。</div>
-  `;
-}
-
 // ---------------------------------------------------------------- 二级页：关于
 
 function aboutUa(){
@@ -2111,44 +2088,7 @@ async function rollback(id, stamp, btn){
   });
 }
 
-// ---------------------------------------------------------------- 备份
-
-async function makeBackup(btn){
-  btn && (btn.disabled = true);
-  try{
-    const d = await post('/api/backup');
-    if(!d.ok){ toast(d.error || '备份失败', 3200); return; }
-    $('#bkOut').innerHTML = `已生成 ${esc(d.path)}<br>${fmt(d.bytes)} · ${d.files} 个文件`;
-    toast(`备份已生成（${d.exts.length} 个扩展）`, 2600);
-  }catch(e){ toast('备份失败：' + e.message, 3200); }
-  finally{ btn && (btn.disabled = false); }
-}
-
-function pickRestore(){
-  if(window.Shell && window.Shell.pickBackup){
-    window.Shell.pickBackup();
-    toast('选择备份 zip…');
-    return;
-  }
-  const input = $('#bkFile');
-  if(input) input.click();
-  else toast('当前环境不支持文件选择');
-}
-
-async function restoreFile(input){
-  const f = input.files && input.files[0];
-  if(!f) return;
-  const buf = await f.arrayBuffer();
-  try{
-    const d = await api('/api/restore', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/zip', 'X-Filename': f.name},
-      body: buf,
-    });
-    await handleRestore(d);
-  }catch(e){ toast('恢复失败：' + e.message, 3600); }
-  finally{ input.value = ''; }
-}
+// ---------------------------------------------------------------- 恢复回调
 
 async function handleRestore(d){
   if(!d || !d.ok){

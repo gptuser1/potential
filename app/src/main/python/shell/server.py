@@ -231,16 +231,7 @@ def _api(method, parts, qs, body, headers) -> Response:
             return json_response(_ext_payload(k))
         return error(405, "只支持 GET / POST")
 
-    # /api/backup   生成全量备份（返回落盘路径）
-    if parts == ["backup"] and method == "POST":
-        from . import backup
-
-        try:
-            return json_response(backup.create(k))
-        except backup.BackupError_ as e:
-            return json_response({"ok": False, "error": str(e)}, 400)
-
-    # /api/restore  用备份 zip 整份恢复
+    # /api/restore  用备份 zip 整份恢复（内核急救通道：core-backup 不可用时仍可用）
     if parts == ["restore"] and method == "POST":
         from . import backup
 
