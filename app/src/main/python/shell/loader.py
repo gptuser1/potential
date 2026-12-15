@@ -92,6 +92,7 @@ class Extension:
             "entry": m.get("entry", ""),
             "type": m.get("type", "app"),
             "kernel": m.get("kernel", []),
+            "settings": m.get("settings"),
             "web": m.get("web"),
             "theme": m.get("theme"),
             "icon": m.get("icon"),

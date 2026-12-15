@@ -25,6 +25,9 @@ EXT_TYPES = ("app", "theme", "core")
 KERNEL_ABILITIES = ("repo", "backup", "pkg", "storage")
 MAX_KERNEL_ABILITIES = 8
 
+# 设置页子页 slot 的 id 规则（core 扩展用 settings 字段声明）。
+SLOT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
 # 图标能用的格式。SVG 也收，WebView 能直接渲染。
 ICON_TYPES = {
     ".png": "image/png",
@@ -138,6 +141,9 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
     # 内核能力声明：只有 core 类型生效；非数组或未知能力名判清单不合法。
     abilities = _kernel_abilities(raw.get("kernel"), ext_type)
 
+    # 设置页子页 slot：同样只有 core 类型生效，声明内核设置页里的一个子页。
+    settings_slot = _settings_slot(raw.get("settings"), ext_type, ext_dir)
+
     # 主题包：theme 指向一份 CSS，桌面生成时注入并覆盖默认样式。
     # 指向不存在的文件不阻断加载（和 icon 一样），只是没有主题效果。
     theme = _rel(raw.get("theme"))
@@ -151,6 +157,7 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
         "entry": entry,
         "type": ext_type,
         "kernel": abilities,
+        "settings": settings_slot,
         "web": web,
         "theme": theme,
         "icon": _rel(raw.get("icon")),
@@ -185,6 +192,51 @@ def _kernel_abilities(raw, ext_type: str) -> list:
         if name not in out:
             out.append(name)
     return out
+
+
+def _settings_slot(raw, ext_type: str, ext_dir: Path):
+    """core 扩展在管理页设置里挂一个二级子页（slot）。
+
+    形如 {"id": "repo", "title": "扩展仓库", "icon": "⇣", "note": "...",
+          "web": "web/settings.html", "order": 10}。
+    非 core 忽略；结构错误或 web 文件不存在直接判清单不合法。
+    """
+    if ext_type != "core" or raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ManifestError("bad-settings-slot", "settings 必须是对象")
+    sid = raw.get("id")
+    if not isinstance(sid, str) or not SLOT_ID_RE.match(sid):
+        raise ManifestError(
+            "bad-settings-slot",
+            "settings.id 只能用小写字母、数字、连字符，最长 32",
+        )
+    title = raw.get("title")
+    if not isinstance(title, str) or not title.strip():
+        raise ManifestError("bad-settings-slot", "settings.title 不能为空")
+    web = _rel(raw.get("web"))
+    if not web or not web.lower().endswith((".html", ".htm")):
+        raise ManifestError(
+            "bad-settings-slot", "settings.web 必须是扩展内的 .html 相对路径"
+        )
+    if ".." in Path(web).parts or not (ext_dir / web).is_file():
+        raise ManifestError("bad-settings-slot", f"找不到设置页文件 {web}")
+    icon = raw.get("icon")
+    icon = icon.strip()[:8] if isinstance(icon, str) else ""
+    note = raw.get("note")
+    note = note.strip()[:80] if isinstance(note, str) else ""
+    order = raw.get("order")
+    if not isinstance(order, (int, float)) or isinstance(order, bool):
+        order = 100
+    order = max(-999, min(999, int(order)))
+    return {
+        "id": sid,
+        "title": title.strip()[:32],
+        "icon": icon,
+        "note": note,
+        "web": web,
+        "order": order,
+    }
 
 
 def _deps(raw) -> list:

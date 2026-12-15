@@ -702,6 +702,26 @@ def _ext_payload(k) -> dict:
 
             e["coreTrusted"] = coretrust.is_trusted(k, k.get(e["id"]))
     order, hidden = desktop.layout([e["id"] for e in exts])
+    # 管理页 slot：core 扩展在 manifest.settings 里声明的设置子页。
+    # 内核只管展示与装载，页面内容完全由扩展自己的 web 文件提供。
+    slots = []
+    for e in exts:
+        s = e.get("settings")
+        if not s:
+            continue
+        slots.append({
+            "id": s["id"],
+            "title": s["title"],
+            "icon": s.get("icon", ""),
+            "note": s.get("note", ""),
+            "order": s.get("order", 100),
+            "extId": e["id"],
+            "url": "/ext/%s/%s" % (e["id"], s["web"]),
+            "state": e.get("state"),
+            "enabled": e.get("enabled", False),
+            "coreTrusted": e.get("coreTrusted", True),
+        })
+    slots.sort(key=lambda x: (x["order"], x["extId"], x["id"]))
     from . import theme
     themes = theme.collect(k)
     return {
@@ -711,6 +731,7 @@ def _ext_payload(k) -> dict:
         "kernel": _ver(),
         "desktop": {"order": order, "hidden": hidden},
         "settings": conf,
+        "settingsSlots": slots,
         # 主题清单随每次 payload 返回：load() 重取后选择器不会丢。
         # CSS 本体只在首屏注入，这里只带 id/name。
         "themes": [{"id": t["id"], "name": t["name"]} for t in themes],
@@ -1087,6 +1108,12 @@ _SHELL_ASSETS = {
 
 
 def _shell_asset(parts):
+    if parts == ["ui.css"]:
+        # 管理页样式单独导出一份：core 扩展的设置子页（iframe 内文档）引入它
+        # 就能复用当前设置页的字体、颜色与类，视觉不割裂。
+        return Response(
+            200, views.CSS.encode("utf-8"), "text/css; charset=utf-8", NO_STORE
+        )
     if not parts or parts[0] not in _SHELL_ASSETS or len(parts) > 1:
         return error(404, "没有这个内核脚本")
     from . import nav_assets

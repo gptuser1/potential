@@ -557,3 +557,9 @@ html[data-density="loose"] .ti{width:66px;height:66px;font-size:26px}
 .swatches button{width:28px;height:28px;padding:0;border-radius:50%;
   border:2px solid transparent;box-shadow:0 0 0 1px rgba(255,255,255,.08) inset}
 .swatches button.on{border-color:var(--text);transform:scale(1.08)}
+
+/* 内核级扩展的设置子页：iframe 内文档引入 /shell/ui.css 后复用管理页样式 */
+body.slotpage{background:var(--panel);padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+body.slotpage .sbody{padding:14px 16px 0;overflow:visible}
+#manageBody.slotwrap{padding:0;overflow:hidden;display:flex}
+.slotframe{flex:1;width:100%;height:calc(82vh - 56px);min-height:300px;border:0;background:var(--panel);display:block}

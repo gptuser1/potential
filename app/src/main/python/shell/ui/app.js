@@ -721,6 +721,8 @@ function renderManage(){
     extensionsEnabled: true, disabled: [],
     watchdogTimeout: 5, httpTimeout: 15, cardRefresh: 15,
   };
+  $('#manageBody').classList.remove('slotwrap');
+  if(MSUB && MSUB.indexOf('slot:') === 0) return renderMgSlot(MSUB);
   $('#mgTitle').textContent = MSUB ? (MSUB_TITLE[MSUB] || '设置') : '设置';
 
   if(MSUB === 'exts') return renderMgExts(conf);
@@ -733,6 +735,32 @@ function renderManage(){
   if(MSUB === 'pkgs') return mgPkgsLoad();
   if(MSUB === 'about') return renderMgAbout(conf);
   renderMgRoot(conf);
+}
+
+// 内核级扩展在设置页里挂的子页：内核只是壳 iframe，页面内容由扩展 web 文件提供。
+// key 形如 slot:<extId>:<slotId>；扩展未装/未授权/未运行时显示不可用说明。
+function renderMgSlot(sub){
+  const key = sub.slice(5);
+  const slot = (DATA.settingsSlots || []).find(s => (s.extId + ':' + s.id) === key);
+  if(!slot){
+    $('#mgTitle').textContent = '内核模块';
+    $('#manageBody').innerHTML =
+      '<div class="empty"><b>模块未安装</b>该内核级扩展不在当前列表里</div>';
+    return;
+  }
+  $('#mgTitle').textContent = slot.title || '内核模块';
+  const ok = slot.enabled && slot.state === 'running' && slot.coreTrusted !== false;
+  if(!ok){
+    const why = slot.coreTrusted === false
+      ? '待授权：请先到「管理扩展」确认授权'
+      : (!slot.enabled ? '该内核级扩展当前被禁用' : '该内核级扩展未运行，点右上角刷新重试');
+    $('#manageBody').innerHTML =
+      `<div class="empty"><b>${esc(slot.title)} 当前不可用</b>${esc(why)}</div>`;
+    return;
+  }
+  const mb = $('#manageBody');
+  mb.classList.add('slotwrap');
+  mb.innerHTML = `<iframe class="slotframe" src="${esc(slot.url)}"></iframe>`;
 }
 
 function renderMgRoot(conf){
@@ -752,6 +780,14 @@ function renderMgRoot(conf){
         `${list.length} 个 · ${running} 运行中`, "mgGo('exts')"),
       setRow('⇣', '扩展仓库', '从远端获取与更新扩展', '', 'openRepo()'),
     ]),
+    ...(DATA.settingsSlots || []).length ? [setGroup('内核模块',
+      (DATA.settingsSlots || []).map(s => {
+        const ok = s.enabled && s.state === 'running' && s.coreTrusted !== false;
+        const note = (s.note || '') + (ok ? '' : ' · 不可用');
+        return setRow(s.icon || '◈', s.title, note, '',
+          `mgGo('slot:${s.extId}:${s.id}')`);
+      })
+    )] : [],
     setGroup('数据', [
       setRow('▤', '存储', '代码、数据、日志与缓存占用',
         total ? fmt(total) : '', "mgGo('store')"),
