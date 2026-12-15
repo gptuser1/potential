@@ -241,36 +241,6 @@ def _api(method, parts, qs, body, headers) -> Response:
         except backup.BackupError_ as e:
             return json_response({"ok": False, "error": str(e)}, 400)
 
-    # /api/storage
-    if parts[:1] == ["storage"]:
-        from . import storage
-
-        if len(parts) == 1 and method == "GET":
-            return json_response(storage.overview(k))
-
-        if parts == ["storage", "clear"] and method == "POST":
-            what = str((_body_json(body) or {}).get("what") or "")
-            if what == "tmp":
-                return json_response(storage.clear_tmp(k))
-            if what == "logs":
-                return json_response(storage.clear_logs(k))
-            if what == "backups":
-                return json_response(storage.clear_backups(k))
-            if what == "orphans":
-                return json_response(storage.clear_orphans(k))
-            if what == "pkgCache":
-                return json_response(storage.clear_pkg_cache(k))
-            if what == "appCache":
-                return json_response(storage.clear_app_cache(k))
-            if what == "caches":
-                freed = 0
-                for ext_id in list(k.exts):
-                    freed += storage.clear_cache(k.exts[ext_id])["freed"]
-                return json_response({"ok": True, "freed": freed, "what": "缓存"})
-            return error(400, f"不认识的清理范围：{what or '(空)'}")
-
-        return error(404, "只支持 GET /api/storage 与 POST /api/storage/clear")
-
     # /api/mounts   命名挂载卷（用户授权的文件夹）
     if parts[:1] == ["mounts"]:
         from . import mount
@@ -309,59 +279,6 @@ def _api(method, parts, qs, body, headers) -> Response:
                 return error(400, f"没有这个卷或模式非法：{e}")
         return error(404, "只支持 GET /api/mounts 与 add / remove / mode / rename")
 
-    # /api/pkgs   运行时 pip 包管理（只有嵌入式宿主才有）
-    if parts[:1] == ["pkgs"]:
-        if not _host_caps().get("pkgs"):
-            return error(404, "当前宿主不支持运行时包")
-        from . import pkgmgr
-
-        if len(parts) == 1 and method == "GET":
-            return json_response(pkgmgr.status())
-        if parts == ["pkgs", "diagnose"] and method == "GET":
-            return json_response(pkgmgr.diagnose())
-        if parts == ["pkgs", "catalog"] and method == "GET":
-            return json_response(pkgmgr.catalog())
-        if parts == ["pkgs", "catalog", "refresh"] and method == "POST":
-            return json_response(pkgmgr.refresh_catalog())
-        if parts == ["pkgs", "config"] and method == "GET":
-            return json_response(pkgmgr.config_state())
-        if parts == ["pkgs", "config"] and method == "POST":
-            body_json = _body_json(body) or {}
-            try:
-                return json_response(pkgmgr.set_config(
-                    index=body_json.get("index"),
-                    gh_proxy=body_json.get("ghProxy"),
-                ))
-            except pkgmgr.ConfigError as e:
-                return json_response({"ok": False, "error": str(e)}, e.status)
-        if parts == ["pkgs", "status"] and method == "GET":
-            return json_response(pkgmgr.status())
-        if parts == ["pkgs", "clear-cache"] and method == "POST":
-            return json_response(pkgmgr.clear_cache())
-        if parts == ["pkgs", "clear-log"] and method == "POST":
-            return json_response(pkgmgr.clear_log())
-        # 安装/移除/重置是阻塞操作：丢后台线程，前端轮询 status。
-        if parts in (["pkgs", "add"], ["pkgs", "remove"], ["pkgs", "reset"]) \
-                and method == "POST":
-            body_json = _body_json(body) or {}
-            specs = body_json.get("specs", [])
-            if parts == ["pkgs", "add"]:
-                specs, err = pkgmgr.validate_specs(specs)
-                if err:
-                    return error(400, err)
-                # add 会把新包并进现有集合再重建，不能直接用 install 覆盖。
-                action = lambda: pkgmgr.add(specs)
-            elif parts == ["pkgs", "remove"]:
-                action = lambda: pkgmgr.remove(specs)
-            else:
-                action = lambda: pkgmgr.reset()
-            import threading
-            threading.Thread(
-                target=action, daemon=True, name="pkg-install"
-            ).start()
-            return json_response({"ok": True, "started": True})
-        return error(404, "只支持 GET /api/pkgs 与 add / remove / reset / status / diagnose / catalog / catalog/refresh / config / clear-cache / clear-log")
-
     # /api/topology
     if parts == ["topology"] and method == "GET":
         return json_response(_topology())
@@ -372,7 +289,8 @@ def _api(method, parts, qs, body, headers) -> Response:
             k.scan()
         elif method != "GET":
             return error(405, "只支持 GET / POST")
-        return json_response(_ext_payload(k))
+        want_usage = (qs.get("usage") or [""])[0] in ("1", "true", "yes")
+        return json_response(_ext_payload(k, with_usage=want_usage))
 
     # /api/desktop   POST 保存拖出来的顺序与隐藏项
     if parts == ["desktop"]:
@@ -615,8 +533,12 @@ def _body_json(body):
         return None
 
 
-def _ext_payload(k) -> dict:
-    """扩展列表 + 桌面布局。两者永远一起变，分两个请求只会让前端错位。"""
+def _ext_payload(k, with_usage: bool = False) -> dict:
+    """扩展列表 + 桌面布局。两者永远一起变，分两个请求只会让前端错位。
+
+    with_usage=True 时附带各扩展体积摘要（管理页列表排序/展示用）；
+    完整存储统计与清理由 core-storage 扩展经 ctx.kernel.storage 提供。
+    """
     from . import desktop, mount, pkgmgr, settings
 
     exts = k.list_exts()
@@ -689,9 +611,24 @@ def _ext_payload(k) -> dict:
         "themes": [{"id": t["id"], "name": t["name"]} for t in themes],
         # 挂载卷摘要供设置页展示；treeUri 不返回给前端。
         "mounts": mount.get().list(),
-        # 运行时包摘要（只给已装列表，状态细节走 /api/pkgs）。
+        # 运行时包摘要（只给已装列表，状态细节走 core-pkg 扩展）。
         "pkgInstalled": pkgmgr.status().get("installed", []),
+        "extUsage": _ext_usage(k, exts) if with_usage else {},
     }
+
+
+def _ext_usage(k, exts) -> dict:
+    """每个扩展的轻量体积摘要；失败时返回空表，不因统计错误拖垮列表。"""
+    try:
+        from . import storage
+        out = {}
+        for e in exts:
+            ext = k.exts.get(e["id"])
+            if ext is not None:
+                out[ext.id] = storage.ext_usage(k, ext)
+        return out
+    except Exception:
+        return {}
 
 
 def _ext_disabled(ext_id: str) -> bool:

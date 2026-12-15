@@ -19,6 +19,7 @@ from shell import (
     server,
     service,
     settings,
+    storage,
     store,
     vfsbridge,
     watchdog,
@@ -125,6 +126,9 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
         kernel_api.register("repo", repo.RepoFacade(kernel))
         # core 扩展经 ctx.kernel.backup 生成/恢复全量备份。
         kernel_api.register("backup", backup.BackupFacade(kernel))
+        # core 扩展经 ctx.kernel.pkg / ctx.kernel.storage 提供管理面。
+        kernel_api.register("pkg", pkgmgr.PkgFacade())
+        kernel_api.register("storage", storage.StorageFacade(kernel))
         klog = kernel.log
         # 全 App 只有一个版本：foxbuild 打进 APK 的 versionName。kotlin 读到后
         # 传进来，覆盖 loader 的沙箱默认值，让 /state、备份、ctx.kernel 全对齐。

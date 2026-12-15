@@ -82,10 +82,11 @@ eq("parts 合计 = total", sum(parts.values()), ov["total"])
 check("路径齐全", all(ov["paths"].get(x) for x in ("plugins", "data", "extdata", "logs", "tmp", "backups")))
 check("磁盘信息可读（可空）", isinstance(ov["disk"], dict))
 
-print("\n[3] HTTP API：GET /api/storage")
+print("\n[3] StorageFacade：统计原语，/api/storage 已迁出")
 resp = server.dispatch("GET", "/api/storage", "", b"", {})
-eq("状态 200", resp.status, 200)
-body = json.loads(resp.body)
+eq("/api/storage 已移除 404", resp.status, 404)
+facade = storage.StorageFacade(k)
+body = facade.overview()
 check("ok", body.get("ok") is True)
 check("含 exts", len(body["exts"]) == 2, [e["id"] for e in body["exts"]])
 
@@ -170,10 +171,13 @@ check("导入后临时目录已空", list(k.tmp_dir.iterdir()) == [], list(k.tmp
 check("重新导入后自动加载", k.get("lab").state == "running", k.get("lab").state)
 
 print("\n[11] HTTP API：清理与删除")
-resp = server.dispatch("POST", "/api/storage/clear", "", json.dumps({"what": "tmp"}).encode(), {})
-eq("clear tmp 200", resp.status, 200)
-resp = server.dispatch("POST", "/api/storage/clear", "", json.dumps({"what": "nope"}).encode(), {})
-eq("未知范围 400", resp.status, 400)
+r = facade.clear("tmp")
+check("facade clear tmp ok", r.get("ok") is True and "freed" in r, r)
+try:
+    facade.clear("nope")
+    check("未知范围报错", False)
+except ValueError:
+    check("未知范围报错", True)
 resp = server.dispatch("POST", "/api/exts/lab/clear-cache", "", b"", {})
 eq("清缓存 200", resp.status, 200)
 check("返回 freed 字段", "freed" in json.loads(resp.body))
@@ -188,8 +192,10 @@ eq("再删返回 404", resp.status, 404)
 
 print("\n[12] 页面渲染")
 html = server.dispatch("GET", "/", "", b"", {}).body.decode("utf-8")
-check("设置里有存储二级页入口", "mgGo('store')" in html)
-check("存储二级页渲染函数存在", "function mgStoreLoad" in html)
+check("内核页面不再硬编码存储二级页",
+      "mgGo('store')" not in html and "function mgStoreLoad" not in html)
+check("设置页仍渲染内核模块 slot",
+      "settingsSlots" in html and "renderMgSlot" in html)
 check("模板占位符全部替换",
       not any(t in html for t in ("__CSS__", "__JS__", "__VERSION__", "__PLUGINS_DIR__")))
 

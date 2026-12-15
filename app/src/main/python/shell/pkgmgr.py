@@ -1047,3 +1047,61 @@ VERIFIED = [
     {"name": "pyyaml", "version": "6.0.3", "kind": "native", "cat": "解析", "note": "Chaquopy 稳定版"},
     {"name": "requests", "version": "2.x", "kind": "pure", "cat": "网络", "note": "已内置基线，运行时升级不覆盖"},
 ]
+
+
+# ---------------------------------------------------------------- 内核能力 facade
+
+
+class PkgFacade:
+    """运行时包内核原语，供 core-pkg 内核级扩展经 ctx.kernel.pkg 调用。
+
+    启动期挂载（sys.path / .so 预加载）、扩展依赖检查（check_deps）与存储
+    用量统计仍由内核直接调用本模块；管理面的路由、安装任务编排与页面在
+    core-pkg 扩展里。
+    """
+
+    def supported(self) -> bool:
+        try:
+            from . import platform
+            return bool(platform.get().capabilities().get("pkgs"))
+        except Exception:
+            return False
+
+    def status(self):
+        return status()
+
+    def diagnose(self):
+        return diagnose()
+
+    def catalog(self):
+        return catalog()
+
+    def refresh_catalog(self):
+        return refresh_catalog()
+
+    def config_state(self):
+        return config_state()
+
+    def set_config(self, index=None, gh_proxy=None):
+        return set_config(index=index, gh_proxy=gh_proxy)
+
+    def validate_specs(self, specs):
+        return validate_specs(specs)
+
+    def add(self, specs):
+        return add(specs)
+
+    def remove(self, specs):
+        return remove(specs)
+
+    def reset(self):
+        return reset()
+
+    def clear_cache(self):
+        return clear_cache()
+
+    def clear_log(self):
+        return clear_log()
+
+    def usage(self):
+        return usage()

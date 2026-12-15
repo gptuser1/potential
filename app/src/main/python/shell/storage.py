@@ -531,3 +531,41 @@ def clear_app_cache(kernel) -> dict:
     except OSError:
         pass
     return {"ok": True, "freed": freed, "what": "应用缓存"}
+
+
+# ---------------------------------------------------------------- 内核能力 facade
+
+
+class StorageFacade:
+    """存储统计 / 清理内核原语，供 core-storage 内核级扩展经 ctx.kernel.storage 调用。
+
+    「清缓存 / 清数据 / 删除扩展」仍由内核 /api/exts 路由直接调用本模块；
+    存储管理页的路由与页面在 core-storage 扩展里。
+    """
+
+    def __init__(self, kernel):
+        self._k = kernel
+
+    def overview(self):
+        return overview(self._k)
+
+    def clear(self, what: str) -> dict:
+        what = str(what or "")
+        if what == "tmp":
+            return clear_tmp(self._k)
+        if what == "logs":
+            return clear_logs(self._k)
+        if what == "backups":
+            return clear_backups(self._k)
+        if what == "orphans":
+            return clear_orphans(self._k)
+        if what == "pkgCache":
+            return clear_pkg_cache(self._k)
+        if what == "appCache":
+            return clear_app_cache(self._k)
+        if what == "caches":
+            freed = 0
+            for ext_id in list(self._k.exts):
+                freed += clear_cache(self._k.exts[ext_id])["freed"]
+            return {"ok": True, "freed": freed, "what": "缓存"}
+        raise ValueError(f"不认识的清理范围：{what or '(空)'}")

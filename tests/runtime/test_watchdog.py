@@ -222,7 +222,7 @@ print("\n[4] 禁用缓存：所有响应都带 no-store")
 cases = [
     ("首页", "GET", "/"),
     ("状态 API", "GET", "/api/state"),
-    ("存储 API", "GET", "/api/storage"),
+    ("拓扑 API", "GET", "/api/topology"),
     ("扩展列表", "GET", "/api/exts"),
     ("扩展页面", "GET", "/ext/ok/"),
     ("扩展 API", "GET", "/ext/ok/api/ping"),
@@ -267,9 +267,9 @@ ov = storage.overview(k)
 check("超过 200 MB 告警", ov["webview"]["over200MB"] is True)
 big.unlink()
 
-status, d = jcall("GET", "/api/storage")
-eq("存储 API 返回 webview", d["webview"]["bytes"], 1234)
-eq("存储 API parts 含 webview", d["parts"]["webview"], 1234)
+d = storage.overview(k)
+eq("overview 返回 webview", d["webview"]["bytes"], 1234)
+eq("overview parts 含 webview", d["parts"]["webview"], 1234)
 
 # ---------------------------------------------------------------- 页面
 
@@ -278,7 +278,6 @@ print("\n[6] 页面：重启入口、缓存入口、停止态文案")
 status, html = textcall("GET", "/")
 eq("首页 200", status, 200)
 check("有重启运行时入口", "重启运行时" in html)
-check("有 WebView 缓存入口", "WebView 缓存" in html)
 check("有 stopped 文案", "已停止" in html)
 check("页面调 restartKernel", "restartKernel" in html)
 check("页面调 clearWebCache", "clearWebCache" in html)

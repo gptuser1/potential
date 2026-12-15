@@ -630,14 +630,14 @@ async function approveCore(id, btn){
 
 // ---------------------------------------------------------------- 管理页
 
-let MANAGE = {sort: 'size', usage: {}, webview: {bytes: 0}, storage: null};
+let MANAGE = {sort: 'size', usage: {}};
 let MSUB = null;                    // 设置子页；null 是根目录
 let MEDIT = null;                   // 正在重命名的卷名
 
 const MSUB_TITLE = {
-  exts: '管理扩展', kernel: '内核参数', store: '存储',
+  exts: '管理扩展', kernel: '内核参数',
   about: '关于', pers: '个性化', topo: '通信拓扑',
-  mounts: '挂载卷', pkgs: '运行时包',
+  mounts: '挂载卷',
 };
 
 function openManage(){
@@ -676,13 +676,9 @@ async function manageLoad(btn){
   const el = $('#manageBody');
   if(!el.innerHTML.trim()) el.innerHTML = '<div class="snote">读取中…</div>';
   try{
-    const [d, st] = await Promise.all([api('/api/exts'), api('/api/storage')]);
+    const d = await api('/api/exts?usage=1');
     DATA = {...DATA, ...d};
-    const usage = {};
-    (st.exts || []).forEach(x => { usage[x.id] = x; });
-    MANAGE.usage = usage;
-    MANAGE.webview = st.webview || {bytes: 0};
-    MANAGE.storage = st;
+    MANAGE.usage = d.extUsage || {};
     render();
     renderManage();
   }catch(e){
@@ -727,11 +723,9 @@ function renderManage(){
 
   if(MSUB === 'exts') return renderMgExts(conf);
   if(MSUB === 'kernel') return renderMgKernel(conf);
-  if(MSUB === 'store') return mgStoreLoad();
   if(MSUB === 'pers') return renderMgPers(conf);
   if(MSUB === 'topo') return mgTopoLoad();
   if(MSUB === 'mounts') return renderMgMounts();
-  if(MSUB === 'pkgs') return mgPkgsLoad();
   if(MSUB === 'about') return renderMgAbout(conf);
   renderMgRoot(conf);
 }
@@ -765,15 +759,12 @@ function renderMgSlot(sub){
 function renderMgRoot(conf){
   const list = DATA.exts || [];
   const running = list.filter(e => e.enabled && e.state === 'running').length;
-  const total = (MANAGE.storage || {}).total || 0;
   const groups = [
     setGroup('运行时', [
       setRow('⚙', '内核参数', '看门狗 / HTTP 超时 / 重启与缓存',
         `看门狗 ${conf.watchdogTimeout || 5}s`, "mgGo('kernel')"),
       setRow('⇄', '通信拓扑', '服务、订阅与共享存储', '', "mgGo('topo')"),
-      cap('pkgs') ? setRow('◈', '运行时包', '不重编译 APK 安装 Python 包（实验性）',
-        (DATA.pkgInstalled || []).length ? `${DATA.pkgInstalled.length} 个` : '', "mgGo('pkgs')") : '',
-    ].filter(Boolean)),
+    ]),
     setGroup('扩展', [
       setRow('▦', '管理扩展', '启停、权限、体积与删除、创建与导入',
         `${list.length} 个 · ${running} 运行中`, "mgGo('exts')"),
@@ -786,12 +777,10 @@ function renderMgRoot(conf){
           `mgGo('slot:${s.extId}:${s.id}')`);
       })
     )] : [],
-    setGroup('数据', [
-      setRow('▤', '存储', '代码、数据、日志与缓存占用',
-        total ? fmt(total) : '', "mgGo('store')"),
-      cap('mount') ? setRow('◫', '挂载卷', '把授权的文件夹映射成扩展可见的卷',
-        (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '', "mgGo('mounts')") : '',
-    ]),
+    ...(cap('mount') ? [setGroup('数据', [
+      setRow('◫', '挂载卷', '把授权的文件夹映射成扩展可见的卷',
+        (DATA.mounts || []).length ? `${DATA.mounts.length} 个` : '', "mgGo('mounts')"),
+    ])] : []),
     setGroup('个性化', [
       setRow('◈', '外观与桌面', '主题 / 视图 / 图标密度 / 字体 / 分组',
         persSummary(), "mgGo('pers')"),
@@ -1007,7 +996,7 @@ function renderMgExts(conf){
         <button class="ghost danger"
           onclick="confirmAct(this,'确认删除',() => delExtManage('${esc(e.id)}', this))">删除</button>
       </div>
-      ${(cap('pkgs') && depBad) ? `<div class="mgdephelp">到 <a onclick="mgGo('pkgs')">设置 → 运行时包</a> 安装缺失的库后，刷新即可启用</div>` : ''}
+      ${(cap('pkgs') && depBad) ? `<div class="mgdephelp">到 <a onclick="mgGo('slot:core-pkg:pkgs')">设置 → 运行时包</a> 安装缺失的库后，刷新即可启用</div>` : ''}
     </div>`;
   }).join('') : '<div class="snote">还没有扩展。</div>';
 
@@ -1083,26 +1072,6 @@ function renderMgKernel(conf){
     </div>
     <div class="snote">重启是进程级：解释器、WebView 与静态状态全部归零，页面会重新加载。</div>
   `;
-}
-
-// ---------------------------------------------------------------- 二级页：存储
-
-async function mgStoreLoad(){
-  const el = $('#manageBody');
-  el.innerHTML = '<div class="snote">统计中…</div>';
-  try{
-    const d = await api('/api/storage');
-    MANAGE.storage = d;
-    if(MSUB !== 'store') return;
-    renderStore(d, '#manageBody');
-  }catch(e){
-    if(MSUB === 'store') el.innerHTML = `<div class="snote">读取失败：${esc(e.message)}</div>`;
-  }
-}
-
-/** 存储页只在设置里，清理操作后重绘当前打开的页面。 */
-function refreshStorage(){
-  if($('#manage').classList.contains('on') && MSUB === 'store') return mgStoreLoad();
 }
 
 // ---------------------------------------------------------------- 二级页：挂载卷
@@ -1242,305 +1211,6 @@ async function mountRemove(name, btn){
     await manageLoad();
     renderMgMounts();
   }catch(e){ toast('操作失败：' + e.message, 3000); if(btn) btn.disabled = false; }
-}
-
-// ---------------------------------------------------------------- 二级页：运行时包
-
-let PKG_STATUS = null;
-let PKG_CATALOG = null;
-let PKG_CFG = null;
-let PKG_SEARCH = '';
-
-// 刷新全量包目录（联网抓两个专有源），完成后重绘。
-async function pkgRefreshCatalog(btn){
-  if(btn) btn.disabled = true;
-  try{
-    const d = await api('/api/pkgs/catalog/refresh', {method:'POST'});
-    toast(d.ok ? `目录已更新：${d.count} 个包` : ('刷新失败：' + (d.error || '未知原因')), 3200);
-    const cat = await api('/api/pkgs/catalog');
-    PKG_CATALOG = cat;
-    renderMgPkgs(PKG_STATUS || {}, cat, null);
-  }catch(e){ toast('刷新失败：' + e.message, 3200); }
-  finally{ if(btn) btn.disabled = false; }
-}
-
-// 全量包搜索：输入时局部重绘清单区，不动安装状态。
-function pkgSearch(v){
-  PKG_SEARCH = v || '';
-  const box = $('#pkgAllList');
-  if(!box) return;
-  const all = (PKG_CATALOG && PKG_CATALOG.all) || [];
-  const q = PKG_SEARCH.trim().toLowerCase();
-  const hits = q ? all.filter(n => n.includes(q)).slice(0, 60) : [];
-  box.innerHTML = q
-    ? (hits.length
-        ? hits.map(n => `<button class="chip" onclick="pkgFill(${jsq(n)})">${esc(n)}</button>`).join('')
-        : '<span class="snote">没有匹配的包</span>')
-    : '<span class="snote">输入包名搜索全部可安装包</span>';
-}
-
-async function mgPkgsLoad(){
-  const el = $('#manageBody');
-  el.innerHTML = '<div class="snote">读取运行时包状态…</div>';
-  try{
-    const [st, cat, diag, cfg] = await Promise.all([
-      api('/api/pkgs/status'),
-      api('/api/pkgs/catalog'),
-      api('/api/pkgs/diagnose'),
-      api('/api/pkgs/config'),
-    ]);
-    PKG_STATUS = st; PKG_CATALOG = cat; PKG_CFG = cfg;
-    renderMgPkgs(st, cat, diag);
-    if(st.state === 'running') mgPkgsPoll();
-  }catch(e){
-    el.innerHTML = '<div class="snote">读取失败：' + esc(e.message) + '</div>';
-  }
-}
-
-// 安装中只就地刷新日志面板，不重建整页——否则滚动位置/展开状态/输入全丢，
-// 看起来就像「日志只有跑完才出现」。
-function pkgLogPanel(st){
-  const log = st.log || '（还没有日志输出）';
-  return `<div class="shd" style="margin-top:12px"><b>实时日志</b><span id="pkgStageTag">${esc(st.stage || '准备中')}</span></div>
-    <pre id="pkgLogBody" class="pklog">${esc(log)}</pre>`;
-}
-
-function pkgUpdateLive(st){
-  const body = $('#pkgLogBody');
-  if(body){
-    body.textContent = st.log || '（还没有日志输出）';
-    body.scrollTop = body.scrollHeight;   // 自动跟到最新一行
-  }
-  const tag = $('#pkgStageTag');
-  if(tag) tag.textContent = st.stage || '处理中';
-  const note = $('#pkgRunNote');
-  if(note) note.textContent = st.stage ? st.stage + '…' : '处理中…';
-}
-
-function mgPkgsPoll(){
-  const tick = async () => {
-    let st;
-    try{ st = await api('/api/pkgs/status'); }catch(e){ setTimeout(tick, 900); return; }
-    if(MSUB !== 'pkgs') return;
-    if(st.state === 'running'){
-      pkgUpdateLive(st);
-      setTimeout(tick, 700);
-    }else{
-      PKG_STATUS = st;
-      renderMgPkgs(st, PKG_CATALOG, null);
-      toast(st.state === 'ok' ? '安装完成，重启内核后生效' : (st.error || '安装结束'));
-    }
-  };
-  setTimeout(tick, 500);
-}
-
-function renderMgPkgs(st, cat, diag, polling){
-  diag = diag || PKG_DIAG || {};
-  const busy = st.state === 'running';
-  const catAll = cat.all || [];
-  const catTs = cat.catalog_ts || 0;
-  const catStale = !!cat.catalog_stale;
-  const catErr = cat.catalog_error || '';
-  const installed = st.installed || [];
-  const instRows = installed.map(v =>
-    `<div class="srow"><div class="shd"><b>${esc(v.name)}</b><span>${esc(v.version)}</span></div>
-     <div class="sacts"><button class="ghost" onclick="pkgRemove(${jsq(v.name)}, this)">移除</button></div></div>`
-  ).join('') || '<div class="snote">还没有安装运行时包。</div>';
-
-  const verified = (cat.verified || []).map(v =>
-    `<button class="chip" onclick="pkgFill(${jsq(v.name + '==' + v.version)})" title="${esc(v.note)}">
-       ${esc(v.name)} <em>${esc(v.version)}</em></button>`
-  ).join('');
-
-  const diagOk = diag.ok;
-  const diagLine = diag
-    ? `Python ${esc(diag.python || '?')} · API ${esc(diag.api || '?')} · pip ${diag.pip ? esc(diag.pip) : '<b style="color:var(--err)">不可用</b>'}`
-    : '诊断信息加载中…';
-
-  $('#manageBody').innerHTML = `
-    <div class="sh"><span>运行时包</span><em>实验性</em></div>
-    <div class="srow">
-      <div class="shd"><b>环境自检</b><span>${diagOk ? '就绪' : '待验证'}</span></div>
-      <div class="smeta">${diagLine}</div>
-      ${diag.pip_error ? '<div class="snote" style="color:var(--err)">' + esc(diag.pip_error) + '</div>' : ''}
-      ${diag.native_tag && diag.native_tag.length ? '<div class="smeta">tag: ' + esc(diag.native_tag.join(', ')) + '</div>' : ''}
-      <div class="snote">真机首次使用请点「重新自检」，确认 pip 在本机可用。
-        这一步是整个功能能否运行的关键。</div>
-      <div class="sacts"><button class="ghost" onclick="pkgDiagnose(this)">重新自检</button></div>
-    </div>
-    ${pkgMirrorHtml()}
-    <div class="srow">
-      <div class="shd"><b>安装包</b><span>包名[==版本]</span></div>
-      <input class="mntin" id="pkgSpec" maxlength="200" placeholder="例如 numpy==1.26.2"
-        autocapitalize="off" autocomplete="off" spellcheck="false">
-      <div class="snote">只读 wheel，不编译；装完需重启内核。内置基线库
-        （requests / pillow）不会被覆盖。</div>
-      <div class="sacts"><button class="primary" ${busy ? 'disabled' : ''}
-        onclick="pkgAdd(this)">${busy ? '安装中…' : '＋ 添加并安装'}</button></div>
-    </div>
-    <div class="srow">
-      <div class="shd"><b>可安装清单</b><span>cp310 · arm64</span></div>
-      <div class="chips" style="padding:6px 0;border:0;background:none">${verified || '加载中…'}</div>
-    </div>
-    <div class="srow">
-      <div class="shd"><b>全部可安装包</b><span>${catAll.length ? catAll.length + ' 个' : '未缓存'}</span></div>
-      <input class="mntin" id="pkgSearchIn" maxlength="60" placeholder="输入包名搜索"
-        value="${esc(PKG_SEARCH)}" autocapitalize="off" autocomplete="off" spellcheck="false"
-        oninput="pkgSearch(this.value)">
-      <div class="chips" id="pkgAllList" style="padding:6px 0;border:0;background:none;max-height:180px;overflow:auto"></div>
-      <div class="smeta">${catStale ? '目录未缓存或已过期，点下面按钮更新' :
-        '目录更新于 ' + new Date(catTs * 1000).toLocaleString()}${catErr ? ' · ' + esc(catErr) : ''}</div>
-      <div class="sacts"><button class="ghost" onclick="pkgRefreshCatalog(this)">刷新目录</button></div>
-    </div>
-    <div class="sh"><span>已安装</span><em>${installed.length} 个</em></div>
-    ${instRows}
-    ${busy ? '<div class="snote" id="pkgRunNote">' + esc(st.stage || '处理中') + '…</div>' : ''}
-    ${st.error ? '<div class="snote" style="color:var(--err)">' + esc(st.error) + '</div>' : ''}
-    ${pkgLogPanel(st)}
-    <div class="sacts">
-      <button class="ghost"
-        onclick="confirmAct(this,'确认清空',() => pkgClearLog(this))"
-        ${busy ? 'disabled' : ''}>清空日志</button>
-      <button class="ghost"
-        onclick="confirmAct(this,'确认清理',() => pkgClearCache(this))">清理下载缓存</button>
-      <button class="ghost"
-        onclick="confirmAct(this,'确认清空',() => pkgReset(this))"
-        ${busy ? 'disabled' : ''}>清空运行时包</button>
-    </div>
-    <div class="snote" style="margin-top:14px">带 C 扩展的包需预加载 .so，兼容性以真机自检为准；
-      不同扩展共享同一套版本。Chaquopy / Py Extra 是 Android wheel 专有源，固定保留。</div>`;
-  pkgSearch(PKG_SEARCH);
-  const logBody = $('#pkgLogBody');
-  if(logBody) logBody.scrollTop = logBody.scrollHeight;   // 首屏也停在最末行
-}
-
-// 镜像配置：索引源 + GitHub 代理，预设可选 + 自定义，仿仓库线路交互。
-function pkgMirrorHtml(){
-  const cfg = (PKG_CFG && PKG_CFG.config) || {};
-  const indexes = (PKG_CFG && PKG_CFG.indexes) || [];
-  const proxies = (PKG_CFG && PKG_CFG.ghProxies) || [];
-  const idxOpts = indexes.map(x =>
-    `<option value="${esc(x.value)}"${x.value === cfg.index ? ' selected' : ''}>${esc(x.name)}</option>`
-  ).join('') + `<option value="custom"${pkgIsCustom(cfg.index, indexes) ? ' selected' : ''}>自定义</option>`;
-  const ghOpts = `<option value=""${cfg.ghProxy === '' ? ' selected' : ''}>直连 GitHub</option>` +
-    proxies.map(x =>
-      `<option value="${esc(x.value)}"${x.value === cfg.ghProxy ? ' selected' : ''}>${esc(x.name)}</option>`
-    ).join('') + `<option value="custom"${pkgIsCustom(cfg.ghProxy, proxies) ? ' selected' : ''}>自定义</option>`;
-  const idxCustom = pkgIsCustom(cfg.index, indexes) ? cfg.index : '';
-  const ghCustom = pkgIsCustom(cfg.ghProxy, proxies) ? cfg.ghProxy : '';
-  return `
-    <div class="srow">
-      <div class="shd"><b>下载源</b><span>可自定义</span></div>
-      <div class="flabel">PyPI 索引</div>
-      <select class="field" id="pkgIndex" onchange="pkgMirrorToggle()">${idxOpts}</select>
-      <input class="field" id="pkgIndexCustom" spellcheck="false" autocapitalize="off"
-        value="${esc(idxCustom)}" placeholder="自定义索引，如 https://mirrors.example.com/simple/"
-        style="${idxCustom ? '' : 'display:none'}">
-      <div class="flabel">GitHub 下载代理</div>
-      <select class="field" id="pkgGh" onchange="pkgMirrorToggle()">${ghOpts}</select>
-      <input class="field" id="pkgGhCustom" spellcheck="false" autocapitalize="off"
-        value="${esc(ghCustom)}" placeholder="自定义代理，可含 {url} 占位符"
-        style="${ghCustom ? '' : 'display:none'}">
-      <div class="snote">索引决定包从哪下载；代理只加速 GitHub 上的 wheel，可留「直连」。
-        内置预设已按国内可用性排序；不确定的先用预设。</div>
-      <div class="sacts"><button class="ghost" onclick="pkgMirrorSave(this)">保存下载源</button></div>
-    </div>`;
-}
-
-function pkgIsCustom(value, presets){
-  if(!value) return false;
-  return !(presets || []).some(x => x.value === value);
-}
-
-function pkgMirrorToggle(){
-  const idx = $('#pkgIndex'), gh = $('#pkgGh');
-  if(idx) $('#pkgIndexCustom').style.display = idx.value === 'custom' ? '' : 'none';
-  if(gh) $('#pkgGhCustom').style.display = gh.value === 'custom' ? '' : 'none';
-}
-
-async function pkgMirrorSave(btn){
-  const idxSel = ($('#pkgIndex') || {}).value;
-  const ghSel = ($('#pkgGh') || {}).value;
-  const index = idxSel === 'custom' ? ($('#pkgIndexCustom').value || '').trim() : idxSel;
-  const ghProxy = ghSel === 'custom' ? ($('#pkgGhCustom').value || '').trim() : ghSel;
-  if(!index){ toast('请填写索引地址', 3000); return; }
-  btn && (btn.disabled = true);
-  try{
-    PKG_CFG = await api('/api/pkgs/config', {method:'POST',
-      body: JSON.stringify({index, ghProxy})});
-    if(!PKG_CFG || !PKG_CFG.ok) throw new Error((PKG_CFG && PKG_CFG.error) || '保存失败');
-    renderMgPkgs(PKG_STATUS || {installed:[], state:'idle'}, PKG_CATALOG, PKG_DIAG);
-    toast('下载源已保存，下次安装生效', 2400);
-  }catch(e){ toast('保存失败：' + e.message, 3600); if(btn) btn.disabled = false; }
-}
-
-let PKG_DIAG = null;
-
-function pkgFill(spec){
-  const inp = $('#pkgSpec');
-  if(inp){ inp.value = spec; inp.focus(); }
-}
-
-async function pkgDiagnose(btn){
-  btn && (btn.disabled = true);
-  try{
-    PKG_DIAG = await api('/api/pkgs/diagnose');
-    renderMgPkgs(PKG_STATUS || {installed:[], state:'idle'}, PKG_CATALOG, PKG_DIAG);
-    toast(PKG_DIAG.ok ? 'pip 自检通过' : 'pip 不可用，见上方错误', 3600);
-  }catch(e){ toast('自检失败：' + e.message, 3200); if(btn) btn.disabled = false; }
-}
-
-async function pkgAdd(btn){
-  const spec = (($('#pkgSpec') || {}).value || '').trim();
-  if(!spec){ toast('先填包名'); return; }
-  btn && (btn.disabled = true);
-  try{
-    const d = await api('/api/pkgs/add', {method:'POST',
-      body: JSON.stringify({specs: spec.split(/\s+/).filter(Boolean)})});
-    if(!d || !d.ok) throw new Error((d && d.error) || '启动失败');
-    mgPkgsPoll();
-    toast('已开始安装，请稍候…');
-  }catch(e){ toast('安装失败：' + e.message, 3600); if(btn) btn.disabled = false; }
-}
-
-async function pkgRemove(name, btn){
-  btn && (btn.disabled = true);
-  try{
-    const d = await api('/api/pkgs/remove', {method:'POST',
-      body: JSON.stringify({specs:[name]})});
-    if(!d || !d.ok) throw new Error((d && d.error) || '移除失败');
-    mgPkgsPoll();
-  }catch(e){ toast('移除失败：' + e.message, 3200); if(btn) btn.disabled = false; }
-}
-
-async function pkgReset(btn){
-  btn && (btn.disabled = true);
-  try{
-    const d = await api('/api/pkgs/reset', {method:'POST', body:'{}'});
-    if(!d || !d.ok) throw new Error((d && d.error) || '重置失败');
-    mgPkgsPoll();
-  }catch(e){ toast('重置失败：' + e.message, 3200); if(btn) btn.disabled = false; }
-}
-
-async function pkgClearLog(btn){
-  btn && (btn.disabled = true);
-  try{
-    const d = await api('/api/pkgs/clear-log', {method:'POST', body:'{}'});
-    if(!d || !d.ok) throw new Error((d && d.error) || '清空失败');
-    const body = $('#pkgLogBody');
-    if(body) body.textContent = '（日志已清空）';
-    toast('日志已清空');
-  }catch(e){ toast('清空失败：' + e.message, 3200); }
-  if(btn) btn.disabled = false;
-}
-
-async function pkgClearCache(btn){
-  btn && (btn.disabled = true);
-  try{
-    await api('/api/pkgs/clear-cache', {method:'POST', body:'{}'});
-    toast('已清理下载缓存');
-  }catch(e){ toast('清理失败：' + e.message, 3200); }
-  if(btn) btn.disabled = false;
 }
 
 // ---------------------------------------------------------------- 二级页：关于
@@ -2102,7 +1772,7 @@ async function handleRestore(d){
 
 window.__restoreResult = handleRestore;
 
-// ---------------------------------------------------------------- 存储
+// ---------------------------------------------------------------- 危险操作确认
 
 /** 破坏性操作要点两下：第一次只把按钮文字换成确认语，3.5 秒内再点才执行。 */
 function confirmAct(btn, label, fn){
@@ -2124,178 +1794,6 @@ function confirmAct(btn, label, fn){
     btn.textContent = btn.dataset.old;
     btn.className = btn.dataset.cls;
   }, 3500);
-}
-
-function crow(title, bytes, note, code){
-  return `<div class="srow">
-    <div class="shd"><b>${title}</b><span>${fmt(bytes)}</span></div>
-    <div class="smeta">${esc(note)}</div>
-    <div class="sacts"><button class="ghost"
-      onclick="confirmAct(this,'确认清理',() => ${code})">清理</button></div>
-  </div>`;
-}
-
-function nrow(title, bytes, note){
-  return `<div class="srow">
-    <div class="shd"><b>${title}</b><span>${fmt(bytes)}</span></div>
-    <div class="smeta">${note}</div>
-  </div>`;
-}
-
-function renderStore(d, sel){
-  const exts = d.exts || [];
-  const parts = d.parts || {};
-  const max = Math.max(1, ...exts.map(e => e.total));
-  const cacheAll = exts.reduce((a, e) => a + e.cache, 0);
-  const orphanBytes = (d.orphans || []).reduce((a, o) => a + o.bytes, 0);
-  const rt = d.runtime || {};
-  const pkgs = rt.packages || [];
-  const pkgLines = pkgs.map(p =>
-    `${esc(p.name)} ${esc(p.version)} · ${fmt(p.bytes)}`).join('<br>');
-  const pkgDetail = pkgs.length
-    ? `<details style="margin-top:6px"><summary style="cursor:pointer">${pkgs.length} 个包 · 按占用排序</summary>
-       <div style="margin-top:6px">${pkgLines}</div></details>`
-    : '';
-
-  const rows = exts.length ? exts.map(e => {
-    const line = [`代码 ${fmt(e.code)}`];
-    if(e.data) line.push(`数据 ${fmt(e.data)}`);
-    if(e.log) line.push(`日志 ${fmt(e.log)}`);
-
-    const inner = [];
-    if(e.kv) inner.push(`kv ${fmt(e.kv)}`);
-    if(e.db) inner.push(`db ${fmt(e.db)}`);
-    if(e.files) inner.push(`files ${fmt(e.files)}`);
-    if(e.cache) inner.push(`cache ${fmt(e.cache)}`);
-
-    return `<div class="srow">
-      <div class="shd"><b>${esc(e.name)}</b><span>${fmt(e.total)}</span></div>
-      <div class="smeta">${line.join(' · ')}</div>
-      ${inner.length ? `<div class="smeta">其中 ${inner.join(' · ')}</div>` : ''}
-      <div class="sbar"><i style="width:${Math.max(2, Math.round(e.total / max * 100))}%"></i></div>
-      <div class="sacts">
-        <button onclick="confirmAct(this,'确认清理',() => act('${e.id}','cache',this))"
-          ${e.cache ? '' : 'disabled'}>清缓存</button>
-        <button class="danger"
-          onclick="confirmAct(this,'确认清空',() => act('${e.id}','data',this))"
-          ${e.data ? '' : 'disabled'}>清数据</button>
-        <button class="ghost"
-          onclick="confirmAct(this,'确认删除',() => delExt('${e.id}'))">删除</button>
-      </div>
-    </div>`;
-  }).join('') : '<div class="snote">还没有扩展。</div>';
-
-  const clean = [];
-  if(parts.pkgCache) clean.push(crow('运行时下载缓存', parts.pkgCache,
-    'pip 下载的 wheel、staging 与安装日志；可重新下载，不影响已安装的包',
-    "wipe('pkgCache', this)"));
-  if(parts.appCache) clean.push(crow('应用缓存', parts.appCache,
-    'App cacheDir 中的系统 / 运行时可再生缓存', "wipe('appCache', this)"));
-  if(cacheAll) clean.push(crow('扩展缓存', cacheAll, '各扩展 cache/ 中的可再生文件', "wipe('caches', this)"));
-  if(d.webview && d.webview.bytes) clean.push(crow('WebView 缓存', d.webview.bytes,
-    (d.webview.over200MB ? '超过 200 MB，建议清理 · ' : '') +
-    '位于 app_webview，属于系统缓存 · HTTP / Code Cache / DOM Storage / IndexedDB / Cookie',
-    "clearWebview(this)"));
-  if(d.tmp && d.tmp.bytes) clean.push(crow('临时文件', d.tmp.bytes, '导入 zip 的解压残留，启动时自动清理', "wipe('tmp', this)"));
-  if(d.backup && d.backup.count) clean.push(crow('安装备份', d.backup.bytes,
-    `${d.backup.count} 个文件 · 每个扩展保留最近 10 次`, "wipe('backups', this)"));
-  if(d.orphans && d.orphans.length) clean.push(crow('残留数据', orphanBytes,
-    `${d.orphans.map(o => o.id).join('、')} 没有对应的扩展代码`, "wipe('orphans', this)"));
-  if(parts.logs) clean.push(crow('日志', parts.logs, '每个文件上限 256 KB，超出自动砍半', "wipe('logs', this)"));
-
-  const keep = [];
-  if(parts.pkgSite){
-    keep.push(nrow('运行时包', parts.pkgSite,
-      `filesDir/pkg/site（含 site.prev）；删除包才会释放${pkgDetail}`));
-  }
-  if(parts.chaquopy){
-    keep.push(nrow('Python 运行时', parts.chaquopy,
-      'filesDir/chaquopy 下的 stdlib / 字节码 / AssetFinder，不在 APK 统计内'));
-  }
-  const dataKeep = (parts.data || 0) + (parts.store || 0) + (parts.filesOther || 0);
-  if(dataKeep){
-    keep.push(nrow('扩展数据', dataKeep,
-      '各扩展 kv / db / files，以及 filesDir 根下的配置与杂项'));
-  }
-  const systemKeep = (parts.system || 0) + (parts.externalOther || 0);
-  if(systemKeep){
-    keep.push(nrow('系统 / 其它', systemKeep,
-      'databases、shared_prefs、no_backup、code_cache 与外部 files 等'));
-  }
-
-  const p = d.paths || {};
-  const paths = [
-    ['代码', p.plugins], ['数据', p.extdata], ['日志', p.logs], ['临时', p.tmp], ['备份', p.backups],
-    ['运行时包', p.pkg], ['App 缓存', p.cache], ['Python', p.python], ['外部', p.external],
-  ].filter(x => x[1]).map(([k, v]) => `${k}  ${esc(v)}`).join('<br>');
-
-  const disk = d.disk && d.disk.free ? `可用 ${fmt(d.disk.free)} / 共 ${fmt(d.disk.total)}` : '';
-  const cleanBytes = (d.clean || {}).bytes || 0;
-  const keepBytes = (d.keep || {}).bytes || 0;
-
-  $(sel || '#manageBody').innerHTML = `
-    <div class="stot"><b>${fmt(d.total)}</b><span>可清理 ${fmt(cleanBytes)} · 不可清理 ${fmt(keepBytes)}<br>${disk}</span></div>
-    <div class="sparts">
-      <span>代码 ${fmt(parts.code)}</span>
-      <span>数据 ${fmt(parts.data)}</span>
-      <span>运行时包 ${fmt(parts.pkgSite)}</span>
-      <span>运行时缓存 ${fmt(parts.pkgCache)}</span>
-      <span>Python ${fmt(parts.chaquopy)}</span>
-      <span>应用缓存 ${fmt(parts.appCache)}</span>
-      <span>日志 ${fmt(parts.logs)}</span>
-      <span>备份 ${fmt(parts.backup)}</span>
-      <span>临时 ${fmt(parts.tmp)}</span>
-      <span>共享 ${fmt(parts.store)}</span>
-      <span>WebView ${fmt(parts.webview)}</span>
-      <span>其它 ${fmt((parts.filesOther || 0) + (parts.pkgMeta || 0) + (parts.system || 0) + (parts.externalOther || 0))}</span>
-    </div>
-    <div class="sh"><span>扩展</span><em>危险操作需二次确认</em></div>
-    ${rows}
-    <div class="sh"><span>可清理</span><em>${clean.length ? '' : '暂无'}</em></div>
-    ${clean.join('')}
-    <div class="sh"><span>不可清理</span><em>删除包 / 扩展或清数据才会释放</em></div>
-    ${keep.length ? keep.join('') : '<div class="snote">暂无。</div>'}
-    <div class="sh"><span>位置</span></div>
-    <div class="snote"><code>${paths}</code></div>
-    <div class="snote">清数据会删除 kv.json、data.sqlite3、files/ 与 cache/，保留代码；
-      清缓存只删 cache/；删除扩展默认保留数据，可在「残留数据」中彻底清除。
-      运行时包的 site/ 不在清理范围，卸载对应包后才会释放。</div>
-  `;
-}
-
-async function act(id, what, btn){
-  try{
-    const d = await post(`/api/exts/${id}/${what === 'cache' ? 'clear-cache' : 'clear-data'}`);
-    if(!d.ok){ toast(d.error || '清理失败', 3200); return; }
-    toast(what === 'data'
-      ? `已清空数据，释放 ${fmt(d.freed)} · 扩展已停止`
-      : `已清缓存，释放 ${fmt(d.freed)}`, 2600);
-    await refreshStorage();
-    await load();
-  }catch(e){ toast('清理失败：' + e.message, 3200); }
-  finally{ btn && (btn.disabled = false); }
-}
-
-async function wipe(what, btn){
-  btn && (btn.disabled = true);
-  try{
-    const d = await post('/api/storage/clear', {what});
-    if(!d.ok){ toast(d.error || '清理失败', 3200); return; }
-    toast(`已清理${d.what || ''}，释放 ${fmt(d.freed)}`, 2400);
-    await refreshStorage();
-    await load();
-  }catch(e){ toast('清理失败：' + e.message, 3200); }
-  finally{ btn && (btn.disabled = false); }
-}
-
-async function delExt(id){
-  try{
-    const d = await api(`/api/exts/${id}?keepData=1`, {method: 'DELETE'});
-    if(!d.ok){ toast(d.error || '删除失败', 3200); return; }
-    toast(`已删除 ${id}，数据保留在「残留数据」中`, 3200);
-    await refreshStorage();
-    await load();
-  }catch(e){ toast('删除失败：' + e.message, 3200); }
 }
 
 // ---------------------------------------------------------------- 拓扑
