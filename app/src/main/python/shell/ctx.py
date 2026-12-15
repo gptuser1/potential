@@ -25,6 +25,7 @@ ctx.fs 是 data_dir/files（用户数据，要留着），ctx.cache 是 data_dir
 from pathlib import Path
 
 from . import bus as bus_mod
+from . import kernel_api
 from . import mount as mount_mod
 from . import platform as plat
 from . import ports, sched
@@ -158,6 +159,14 @@ class Ctx:
         self.cache = FS(self.cache_dir)
         self.route = RouteTable(ext)
         self.device = dict(self.platform.device())
+
+        # 内核能力入口：只有 type=core 且声明了 kernel 能力的扩展能拿到 facade，
+        # 其余调用点抛 PermissionError（与 permissions 门控同口径）。
+        self.kernel = kernel_api.KernelAccess(
+            ext.id,
+            manifest.get("kernel") or [],
+            manifest.get("type", "app"),
+        )
 
         # ---- 需声明 ----
         self.http = self._gate(perms, "net", lambda: HttpClient(ext.log))

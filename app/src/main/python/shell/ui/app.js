@@ -138,8 +138,9 @@ function tile(e){
 }
 
 function render(){
-  // 主题包是样式不是应用：桌面不显示图标，只在设置页的主题选择器里出现。
-  const list = ordered().filter(e => e.type !== 'theme');
+  // 主题包是样式不是应用、内核级扩展是系统组件：桌面都不显示图标，
+  // 只在设置页里出现。
+  const list = ordered().filter(e => e.type !== 'theme' && e.type !== 'core');
   const s = DATA.stats || {};
   const conf = DATA.settings || {extensionsEnabled: true, disabled: []};
   const offAll = conf.extensionsEnabled === false;
@@ -584,6 +585,26 @@ function doImport(){
 
 window.__importResult = async function(d){
   if(!d) return;
+  if(d.need_confirm){
+    const c = d.core || {};
+    const abil = (c.kernel || []).join('、') || '无';
+    const ok = confirm(
+      '安装内核级扩展「' + (c.name || c.id) + '」' + (c.version ? ' ' + c.version : '') +
+      '\n\n它将获得内核能力：' + abil +
+      '\n\n确认授权并安装？'
+    );
+    if(!ok){ toast('已取消安装'); return; }
+    try{
+      const r = await api('/api/import/confirm', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({token: d.token})
+      });
+      if(r.ok){ toast(r.message || '导入成功'); await load(); }
+      else toast('导入失败：' + (r.error || '未知原因'), 3600);
+    }catch(e){ toast('导入失败：' + e, 3600); }
+    return;
+  }
   if(d.ok){
     toast(d.message || '导入成功');
     await load();
@@ -591,6 +612,21 @@ window.__importResult = async function(d){
     toast('导入失败：' + (d.error || '未知原因'), 3600);
   }
 };
+
+async function approveCore(id, btn){
+  if(btn) btn.disabled = true;
+  try{
+    const d = await api('/api/exts/' + encodeURIComponent(id) + '/approve-core', {
+      method: 'POST'
+    });
+    if(d.ok){ toast('已授权'); await load(); }
+    else toast('授权失败：' + (d.error || '未知原因'), 3200);
+  }catch(e){
+    toast('授权失败：' + e, 3200);
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
 
 // ---------------------------------------------------------------- 管理页
 
@@ -920,8 +956,13 @@ function renderMgExts(conf){
       <div class="mgmeta"><code>${esc(e.id)}</code> · v${esc(e.version || '?')}
         ${e.error ? ' · ' + esc(e.error) : ''}</div>
       <div class="chips">${chips}</div>
+      ${e.type === 'core' ? `<div class="mgmeta">内核级扩展 · 能力：${
+        (e.kernel || []).map(k => '<code>' + esc(k) + '</code>').join(' ') || '无'
+      }${e.coreTrusted === false ? ' · 待授权' : ''}</div>` : ''}
       ${depLine}
       <div class="mgacts">
+        ${e.type === 'core' && e.coreTrusted === false
+          ? `<button class="primary" onclick="approveCore('${esc(e.id)}', this)">授权</button>` : ''}
         <button class="ghost" onclick="openExt('${esc(e.id)}','/')"
           ${e.enabled ? '' : 'disabled'}>打开</button>
         <button class="${e.enabled ? 'danger' : 'primary'}"

@@ -485,6 +485,19 @@ def _api(method, parts, qs, body, headers) -> Response:
         if ext is None:
             return error(404, f"没有扩展 {ext_id}")
 
+        if action == "approve-core" and method == "POST":
+            from . import coretrust
+
+            m = ext.manifest or {}
+            if m.get("type") != "core":
+                return error(400, f"{ext_id} 不是内核级扩展")
+            coretrust.approve(
+                k, ext_id, m.get("version", ""), m.get("kernel", []), source="user"
+            )
+            k.reload(ext_id)
+            ext = k.get(ext_id) or ext
+            return json_response({"ok": True, "ext": ext.to_dict()})
+
         if action == "reload" and method == "POST":
             if _ext_disabled(ext_id):
                 return error(409, f"{ext_id} 已被禁用，请先在管理页启用")
@@ -623,6 +636,21 @@ def _api(method, parts, qs, body, headers) -> Response:
             return json_response({"ok": False, "error": str(e)}, 400)
         return json_response(result)
 
+    # 内核级扩展确认后的第二步：用一次性 token 取回暂存 zip 并强制安装
+    if parts == ["import", "confirm"] and method == "POST":
+        from . import importer
+
+        body_json = _body_json(body) or {}
+        got = importer.take_pending(k, str(body_json.get("token") or ""))
+        if not got:
+            return json_response({"ok": False, "error": "确认已失效，请重新导入"}, 400)
+        filename, data = got
+        try:
+            result = importer.install_from_bytes(k, filename, data, confirm=True)
+        except importer.ImportError_ as e:
+            return json_response({"ok": False, "error": str(e)}, 400)
+        return json_response(result)
+
     return error(404, "不认识的 API 路径")
 
 
@@ -669,6 +697,10 @@ def _ext_payload(k) -> dict:
         e["enabled"] = (
             bool(conf["extensionsEnabled"]) and e["id"] not in disabled and deps_ok
         )
+        if e.get("type") == "core":
+            from . import coretrust
+
+            e["coreTrusted"] = coretrust.is_trusted(k, k.get(e["id"]))
     order, hidden = desktop.layout([e["id"] for e in exts])
     from . import theme
     themes = theme.collect(k)

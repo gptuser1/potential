@@ -212,6 +212,10 @@ def _mount_runtime_site(klog):
 def _restore():
     try:
         k = loader.kernel()
+        # 内核级扩展先同步加载，保证应用扩展的 setup 里能消费它们的 service。
+        nc = k.load_cores()
+        if nc:
+            k.log.info(f"已加载 {nc} 个内核级扩展")
         n = k.restore()
         if n:
             k.log.info(f"已恢复 {n} 个上次运行的扩展")

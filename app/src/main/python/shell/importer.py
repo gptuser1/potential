@@ -16,9 +16,11 @@ import json
 import shutil
 import tempfile
 import time
+import uuid
 import zipfile
 from pathlib import Path
 
+from . import coretrust
 from . import manifest as mf
 
 MAX_ZIP_BYTES = 32 * 1024 * 1024
@@ -46,7 +48,51 @@ def _tmp(kernel) -> str:
     return str(p)
 
 
-def install_from_bytes(kernel, filename: str, data: bytes) -> dict:
+def _pending_dir(kernel) -> Path:
+    p = Path(_tmp(kernel)) / "pending"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _park_pending(kernel, filename: str, data: bytes, man: dict) -> str:
+    """把待确认的 core zip 暂存到 tmp/pending，返回一次性 token。
+
+    放 tmp 而不是长期目录：进程重启时 boot 会清空 tmp，未确认的暂存自动作废，
+    不会留下可被复用的安装包。
+    """
+    token = uuid.uuid4().hex
+    d = _pending_dir(kernel)
+    (d / (token + ".zip")).write_bytes(data)
+    (d / (token + ".json")).write_text(
+        json.dumps({"filename": filename, "id": man["id"]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return token
+
+
+def take_pending(kernel, token: str):
+    """取回并消费暂存的 zip，返回 (filename, data)；无效 token 返回 None。"""
+    if not isinstance(token, str) or len(token) != 32:
+        return None
+    if any(c not in "0123456789abcdef" for c in token):
+        return None
+    d = _pending_dir(kernel)
+    z, m = d / (token + ".zip"), d / (token + ".json")
+    try:
+        meta = json.loads(m.read_text(encoding="utf-8"))
+        data = z.read_bytes()
+    except (OSError, ValueError):
+        return None
+    finally:
+        for p in (z, m):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+    return str(meta.get("filename") or "upload.zip"), data
+
+
+def install_from_bytes(kernel, filename: str, data: bytes, confirm: bool = False) -> dict:
     if not data:
         raise ImportError_("文件是空的")
     if len(data) > MAX_ZIP_BYTES:
@@ -73,6 +119,29 @@ def install_from_bytes(kernel, filename: str, data: bytes) -> dict:
                 raise ImportError_(f"清单不合法：{e.message}")
 
             ext_id = man["id"]
+
+            # 内核级扩展：安装/更新（代码变了）必须经用户确认。未确认时暂存 zip
+            # 并返回提示，前端确认后调 /api/import/confirm 用 token 取回继续。
+            if man.get("type") == "core":
+                if not confirm:
+                    token = _park_pending(kernel, filename, data, man)
+                    return {
+                        "ok": False,
+                        "need_confirm": True,
+                        "token": token,
+                        "core": {
+                            "id": ext_id,
+                            "name": man["name"],
+                            "version": man["version"],
+                            "kernel": man.get("kernel", []),
+                            "source": "zip",
+                        },
+                        "message": "内核级扩展需要确认授权",
+                    }
+                # 先记授权再落盘，_install_dir 里的 reload 才会过信任门控。
+                coretrust.approve(kernel, ext_id, man["version"],
+                                  man.get("kernel", []), source="zip")
+
             if root.name != ext_id:
                 # 名为 convert.zip 但里面是别的 id：以 manifest 为准，重命名
                 renamed = stage / ext_id

@@ -109,10 +109,13 @@ object PyRuntime {
     }
 
     /**
-     * 首次启动把内置示例放进 plugins/。
+     * 启动时把 APK 内置目录（assets/builtin/<id>/）放进 plugins/。
      *
-     * 只在目标不存在时复制：用户改过示例、或者改名换姓，都不能被下次启动覆盖。
-     * 删掉整个 plugins 目录后重进 App，示例会重新出现——这正是想要的行为。
+     * 目标不存在：直接复制，并写 .builtin 标记（内核据此把内置种子视为免确认）。
+     * 目标已存在：只有内置版本更高（或本地清单损坏）才覆盖——用户从仓库更新到
+     * 更高版本后，不能被 APK 里的旧种子回退；覆盖后旧标记随目录一起消失，
+     * 新版本会按普通 core 走一次授权确认。
+     * 删掉整个 plugins 目录后重进 App，种子会重新出现——这正是想要的行为。
      */
     private fun seedBuiltins(ctx: Context, plugins: File) {
         val names = try {
@@ -124,15 +127,54 @@ object PyRuntime {
 
         for (n in names) {
             val dest = File(plugins, n)
-            if (dest.exists()) continue
             try {
+                val assetVer = assetVersion(ctx, "builtin/$n").orEmpty()
+                if (dest.exists()) {
+                    val localVer = localManifestVersion(dest)
+                    if (assetVer.isNotEmpty() && localVer != null &&
+                        compareVersion(localVer, assetVer) >= 0) {
+                        continue
+                    }
+                    dest.deleteRecursively()
+                }
                 copyAssetTree(ctx, "builtin/$n", dest)
-                Log.i(TAG, "seeded builtin/$n")
+                File(dest, ".builtin").writeText(assetVer)
+                Log.i(TAG, "seeded builtin/$n $assetVer")
             } catch (t: Throwable) {
                 Log.w(TAG, "seed $n failed", t)
                 dest.deleteRecursively()
             }
         }
+    }
+
+    private fun assetVersion(ctx: Context, src: String): String? = try {
+        ctx.assets.open("$src/manifest.json").use { ins ->
+            val txt = ins.readBytes().toString(Charsets.UTF_8)
+            org.json.JSONObject(txt).optString("version", "")
+        }
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun localManifestVersion(dest: File): String? = try {
+        val mf = File(dest, "manifest.json")
+        if (!mf.isFile) null
+        else org.json.JSONObject(mf.readText(Charsets.UTF_8)).optString("version", "")
+    } catch (t: Throwable) {
+        null
+    }
+
+    /** 语义化版本比较（1.2.3 形式）：a>b 正，a<b 负，相等 0。 */
+    private fun compareVersion(a: String, b: String): Int {
+        fun parts(s: String) = s.substringBefore('-').substringBefore('+')
+            .split('.').map { it.toIntOrNull() ?: 0 }
+        val pa = parts(a)
+        val pb = parts(b)
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val c = pa.getOrElse(i) { 0 }.compareTo(pb.getOrElse(i) { 0 })
+            if (c != 0) return c
+        }
+        return 0
     }
 
     private fun copyAssetTree(ctx: Context, src: String, dst: File) {

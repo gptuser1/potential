@@ -16,6 +16,15 @@ REQUIRED = ("id", "name", "version", "entry", "permissions")
 
 DEFAULT_COLOR = "#4C8DFF"
 
+# 类型三元组：app（默认，桌面上占图标）/ theme（纯样式包）/ core（内核级扩展，
+# 不占桌面图标，经 ctx.kernel 访问声明过的内核能力）。
+EXT_TYPES = ("app", "theme", "core")
+
+# 内核可授权的 facade 模块。core 扩展在 manifest 的 kernel 数组里按模块声明；
+# 未知能力名直接判清单不合法——拼错静默失效比装不上更难发现。
+KERNEL_ABILITIES = ("repo", "backup", "pkg", "storage")
+MAX_KERNEL_ABILITIES = 8
+
 # 图标能用的格式。SVG 也收，WebView 能直接渲染。
 ICON_TYPES = {
     ".png": "image/png",
@@ -120,10 +129,14 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
     if not isinstance(color, str) or not COLOR_RE.match(color):
         color = DEFAULT_COLOR
 
-    # 类型：app（默认，普通扩展，桌面上占图标）/ theme（纯样式包，不占图标）。
+    # 类型：app（默认，普通扩展，桌面上占图标）/ theme（纯样式包，不占图标）
+    # / core（内核级扩展，不占桌面图标，声明 kernel 能力）。
     ext_type = raw.get("type", "app")
-    if ext_type not in ("app", "theme"):
+    if ext_type not in EXT_TYPES:
         ext_type = "app"
+
+    # 内核能力声明：只有 core 类型生效；非数组或未知能力名判清单不合法。
+    abilities = _kernel_abilities(raw.get("kernel"), ext_type)
 
     # 主题包：theme 指向一份 CSS，桌面生成时注入并覆盖默认样式。
     # 指向不存在的文件不阻断加载（和 icon 一样），只是没有主题效果。
@@ -137,6 +150,7 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
         "version": version,
         "entry": entry,
         "type": ext_type,
+        "kernel": abilities,
         "web": web,
         "theme": theme,
         "icon": _rel(raw.get("icon")),
@@ -147,6 +161,30 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
         "desktop": _desktop(raw.get("desktop")),
         "shortcuts": _shortcuts(raw.get("shortcuts")),
     }
+
+
+def _kernel_abilities(raw, ext_type: str) -> list:
+    """内核能力声明。仅 core 扩展有效；非 core 忽略该字段。
+
+    严格校验：不是字符串数组、超过上限、或含未知能力名都直接报错，
+    避免拼写错误导致静默拿不到权限。
+    """
+    if ext_type != "core" or raw is None:
+        return []
+    if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+        raise ManifestError("bad-kernel", "kernel 必须是字符串数组")
+    if len(raw) > MAX_KERNEL_ABILITIES:
+        raise ManifestError("bad-kernel", f"kernel 最多声明 {MAX_KERNEL_ABILITIES} 项能力")
+    out = []
+    for name in raw:
+        if name not in KERNEL_ABILITIES:
+            raise ManifestError(
+                "unknown-kernel",
+                f"未知内核能力「{name}」，可用：" + "、".join(KERNEL_ABILITIES),
+            )
+        if name not in out:
+            out.append(name)
+    return out
 
 
 def _deps(raw) -> list:

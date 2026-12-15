@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from . import coretrust
 from . import manifest as mf
 from . import sched as scheduler_mod
 from . import settings
@@ -90,6 +91,7 @@ class Extension:
             "version": m.get("version", ""),
             "entry": m.get("entry", ""),
             "type": m.get("type", "app"),
+            "kernel": m.get("kernel", []),
             "web": m.get("web"),
             "theme": m.get("theme"),
             "icon": m.get("icon"),
@@ -344,6 +346,16 @@ class Kernel:
                 if ext.manifest is None:
                     return ext
 
+                # 内核级扩展授权门控：内置种子（.builtin）免确认；其余 core
+                # 在版本或 kernel 能力变化后必须由用户重新确认授权。
+                if not coretrust.is_trusted(self, ext):
+                    ext.state = STATE_ERROR
+                    ext.error = "需要确认内核级扩展授权"
+                    ext.error_detail = (
+                        "该扩展声明为内核级（core），需在管理页确认授权后才会加载"
+                    )
+                    return ext
+
                 # 运行时库依赖门控：声明的库未装齐则不 import、不跑 setup。
                 # 这是最后一道防线，防止绕过设置页直接调 /load 或页面访问触发惰性加载。
                 from . import pkgmgr
@@ -577,6 +589,30 @@ class Kernel:
                 os.replace(tmp, self.state_path)
             except OSError:
                 pass
+
+    def load_cores(self) -> int:
+        """加载全部 type=core 的内核级扩展。
+
+        在 app 扩展 restore 之前调用：core 提供的 service/facade 必须先就位，
+        应用扩展的 setup 才能通过 ctx.use 消费。不受 lastRunning 限制——
+        内核级扩展是系统组件，除全局禁用/单独禁用外默认随启动加载。
+        """
+        if settings.ready() and not settings.enabled():
+            return 0
+        n = 0
+        for ext_id in list(self.order):
+            ext = self.exts.get(ext_id)
+            if not ext or not ext.manifest:
+                continue
+            if ext.manifest.get("type") != "core":
+                continue
+            if ext.state != STATE_IDLE:
+                continue
+            if settings.ready() and not settings.is_ext_enabled(ext_id):
+                continue
+            if self.load(ext_id) is not None:
+                n += 1
+        return n
 
     def restore(self) -> int:
         """重启后把上次在跑的扩展重新加载，定时任务随之恢复。
