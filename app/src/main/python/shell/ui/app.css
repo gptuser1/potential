@@ -171,6 +171,20 @@ body.editing .edbar{display:flex}
   background:rgba(0,0,0,.55);backdrop-filter:blur(3px);
 }
 .sheet.on{display:block}
+/* 模态框：居中悬浮，层级高于设置页等底部面板，从设置里打开的日志不再被挡住 */
+.sheet.modal{
+  z-index:70;display:none;align-items:center;justify-content:center;
+  padding:calc(24px + env(safe-area-inset-top)) 16px
+          calc(24px + env(safe-area-inset-bottom));
+}
+.sheet.modal.on{display:flex}
+.sheet.modal .panel{
+  position:relative;width:100%;max-width:620px;max-height:80vh;
+  border:1px solid var(--line);border-radius:18px;overflow:hidden;
+  animation:pop .18s cubic-bezier(.2,.8,.3,1) both;
+}
+@keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.sheet.modal pre{padding:14px 16px 18px}
 .panel{
   position:absolute;left:0;right:0;bottom:0;max-height:82vh;
   background:var(--panel);border-top:1px solid var(--line);
