@@ -770,7 +770,14 @@ function renderMgSlot(sub){
   }
   const mb = $('#manageBody');
   mb.classList.add('slotwrap');
-  mb.innerHTML = `<iframe class="slotframe" src="${esc(slot.url)}"></iframe>`;
+  // 只在 src 真的变化时才重建 iframe。父页每次 manageLoad 都会走到这里，
+  // 无条件 innerHTML 会把正在显示的 core 扩展页面销毁重载，表现为闪一下。
+  const frame = mb.querySelector('iframe.slotframe');
+  if(!frame){
+    mb.innerHTML = `<iframe class="slotframe" src="${esc(slot.url)}"></iframe>`;
+  }else if(frame.getAttribute('src') !== slot.url){
+    frame.setAttribute('src', slot.url);
+  }
 }
 
 function renderMgRoot(conf){
