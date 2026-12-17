@@ -1,7 +1,7 @@
 """内核级 vfs 路径桥：让脚本里的虚拟绝对路径真正落到共享卷。
 
-问题：脚本（含 matplotlib/PIL/pathlib）写 open('/home/scripts/x.png')，
-最终都走 Python 内置文件 API，访问真实文件系统。但 /home/scripts 是
+问题：脚本（含 matplotlib/PIL/pathlib）写 open('/<卷名>/scripts/x.png')，
+最终都走 Python 内置文件 API，访问真实文件系统。但 /<卷名>/scripts 是
 ctx.vfs 的虚拟路径（底层是 SAF 授权树），真机上没有这个真实路径，必然
 FileNotFoundError。逐个扩展、逐个库打补丁覆盖不全，所以在内核层统一做。
 

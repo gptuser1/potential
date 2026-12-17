@@ -32,9 +32,9 @@ def check(name, cond, extra=""):
 
 
 tmp = tempfile.mkdtemp(prefix="vfsbridge-")
-tree = os.path.join(tmp, "home")
+tree = os.path.join(tmp, "vol")
 mgr = mount.MountManager(tmp, io=mountio.LocalDirIO(tmp))
-mgr.add("home", tree, mode="rw")
+mgr.add("vol", tree, mode="rw")
 _prev_mgr = getattr(mount, "_instance", None)
 mount._instance = mgr
 
@@ -52,30 +52,30 @@ check("install 幂等且生效", vfsbridge.is_installed())
 check("builtins/io 指向桥", builtins.open is vfsbridge._open and io.open is vfsbridge._open)
 
 print("\n[2] 文件 API 入口")
-with open("/home/scripts/a.txt", "w", encoding="utf-8") as f:
+with open("/vol/scripts/a.txt", "w", encoding="utf-8") as f:
     f.write("你好")
-check("builtins.open 写读", open(real("/home/scripts/a.txt"), encoding="utf-8").read() == "你好")
+check("builtins.open 写读", open(real("/vol/scripts/a.txt"), encoding="utf-8").read() == "你好")
 
-with io.open("/home/scripts/b.txt", "w", encoding="utf-8") as f:
+with io.open("/vol/scripts/b.txt", "w", encoding="utf-8") as f:
     f.write("bee")
-check("io.open 写读", open(real("/home/scripts/b.txt"), encoding="utf-8").read() == "bee")
+check("io.open 写读", open(real("/vol/scripts/b.txt"), encoding="utf-8").read() == "bee")
 
-Path("/home/scripts/c.txt").write_text("see", encoding="utf-8")
-check("pathlib write/read（走 io.open）", Path("/home/scripts/c.txt").read_text(encoding="utf-8") == "see")
+Path("/vol/scripts/c.txt").write_text("see", encoding="utf-8")
+check("pathlib write/read（走 io.open）", Path("/vol/scripts/c.txt").read_text(encoding="utf-8") == "see")
 
-with open("/home/scripts/raw.bin", "wb") as f:
+with open("/vol/scripts/raw.bin", "wb") as f:
     f.write(b"\x00\x01\xff")
-check("二进制写读", open(real("/home/scripts/raw.bin"), "rb").read() == b"\x00\x01\xff")
+check("二进制写读", open(real("/vol/scripts/raw.bin"), "rb").read() == b"\x00\x01\xff")
 
-with open("/home/scripts/a.txt", "a", encoding="utf-8") as f:
+with open("/vol/scripts/a.txt", "a", encoding="utf-8") as f:
     f.write("+")
-check("追加模式", open(real("/home/scripts/a.txt"), encoding="utf-8").read() == "你好+")
+check("追加模式", open(real("/vol/scripts/a.txt"), encoding="utf-8").read() == "你好+")
 
 print("\n[3] PIL / matplotlib 存图（内置 open 的真实调用方）")
 try:
     from PIL import Image
-    Image.new("RGB", (8, 8), (10, 120, 200)).save("/home/scripts/plot.png")
-    check("PIL.save 虚拟路径落盘", os.path.getsize(real("/home/scripts/plot.png")) > 0)
+    Image.new("RGB", (8, 8), (10, 120, 200)).save("/vol/scripts/plot.png")
+    check("PIL.save 虚拟路径落盘", os.path.getsize(real("/vol/scripts/plot.png")) > 0)
 except ImportError:
     print("  skip PIL（环境无 pillow）")
 
@@ -110,23 +110,23 @@ class _BoomVfs:
 # PIL.Image.save 内部就是 open(path, "w+b")：w+b 带 "+"，旧代码会去读一个
 # 还不存在的文件，真机后端抛 MountIOError 未被兜住 -> 存图崩溃。
 boom = _BoomVfs()
-f = vfsbridge._VfsFile(boom, "/home/scripts/new.png", "w+b")
+f = vfsbridge._VfsFile(boom, "/vol/scripts/new.png", "w+b")
 f.write(b"\x89PNG-fake")
 f.close()
 check("w+b 新建不触发读", boom.reads == [], str(boom.reads))
-check("w+b 新建仍正确写回", boom.writes.get("/home/scripts/new.png") == b"\x89PNG-fake")
+check("w+b 新建仍正确写回", boom.writes.get("/vol/scripts/new.png") == b"\x89PNG-fake")
 
 # w / wb 同样不能读；含 a / r 的已有文件才读。
 for mode in ("w", "wb", "w+", "w+b", "x", "xb"):
     b = _BoomVfs()
-    fo = vfsbridge._VfsFile(b, "/home/scripts/z", mode)
+    fo = vfsbridge._VfsFile(b, "/vol/scripts/z", mode)
     fo.close()
     check(f"{mode} 不触发读", b.reads == [], str(b.reads))
 
 # 只读模式目标不存在，必须像内置 open 一样抛 FileNotFoundError。
 b = _BoomVfs()
 try:
-    vfsbridge._VfsFile(b, "/home/scripts/missing", "rb")
+    vfsbridge._VfsFile(b, "/vol/scripts/missing", "rb")
     check("rb 不存在抛 FileNotFoundError", False, "未抛异常")
 except FileNotFoundError:
     check("rb 不存在抛 FileNotFoundError", True)
@@ -146,7 +146,7 @@ class _WriteFailVfs(_BoomVfs):
 
 # 第三方库（PIL/pandas 等）存盘失败时普遍 except OSError 兜底。写入失败
 # 必须能被这个常规兜底捕获，不能在真机以非 OSError 异常穿透。
-wf = vfsbridge._VfsFile(_WriteFailVfs(), "/home/scripts/fail.png", "wb")
+wf = vfsbridge._VfsFile(_WriteFailVfs(), "/vol/scripts/fail.png", "wb")
 wf.write(b"data")
 try:
     wf.close()
@@ -157,20 +157,20 @@ except Exception as e:
     check("写失败被 except OSError 捕获", False, f"穿透为非 OSError: {type(e).__name__}")
 
 print("\n[4] os.path 系列（经 os.stat）")
-check("exists", os.path.exists("/home/scripts/a.txt"))
-check("isfile", os.path.isfile("/home/scripts/a.txt"))
-check("不存在返回 False", not os.path.exists("/home/scripts/nope.txt"))
-check("getsize", os.path.getsize("/home/scripts/a.txt") > 0)
+check("exists", os.path.exists("/vol/scripts/a.txt"))
+check("isfile", os.path.isfile("/vol/scripts/a.txt"))
+check("不存在返回 False", not os.path.exists("/vol/scripts/nope.txt"))
+check("getsize", os.path.getsize("/vol/scripts/a.txt") > 0)
 
 print("\n[5] 目录 / 删除 API")
-os.makedirs("/home/scripts/sub/dir", exist_ok=True)
-check("makedirs 建虚拟目录", os.path.isdir(real("/home/scripts/sub/dir")))
-names = os.listdir("/home/scripts")
+os.makedirs("/vol/scripts/sub/dir", exist_ok=True)
+check("makedirs 建虚拟目录", os.path.isdir(real("/vol/scripts/sub/dir")))
+names = os.listdir("/vol/scripts")
 check("listdir 含虚拟条目", "a.txt" in names and "sub" in names, str(names))
-entries = list(os.scandir("/home/scripts/sub"))
+entries = list(os.scandir("/vol/scripts/sub"))
 check("scandir is_dir", any(e.name == "dir" and e.is_dir() for e in entries))
-os.remove("/home/scripts/b.txt")
-check("remove 删虚拟文件", not os.path.exists("/home/scripts/b.txt"))
+os.remove("/vol/scripts/b.txt")
+check("remove 删虚拟文件", not os.path.exists("/vol/scripts/b.txt"))
 
 print("\n[6] 真实路径透传（内核自身语义不变）")
 real_file = os.path.join(tmp, "real.txt")

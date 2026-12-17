@@ -34,8 +34,8 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 # 和「虚拟路径」在 lstat 下都是 FileNotFoundError。实测把卷命名成 tmp 后，
 # 内核写 mounts.json.tmp 时被误判成虚拟路径，直接让 mount.add 崩溃。
 #
-# 不含 home：它是约定卷名（/home 是示例挂载点），且真机 Android 没有真实
-# /home，内核不会访问它；沙箱测试用 home 作卷名。
+# 不保留任何"约定卷名"：根下的卷名由用户挂载动态决定，没有固定名称；
+# 只有内核自己会访问的真实顶层目录才在保留集里。
 RESERVED_NAMES = frozenset({
     "acct", "apex", "bin", "boot", "cache", "config", "data", "dev", "etc",
     "lib", "lib64", "media", "metadata", "mnt", "oem", "odm", "opt", "postinstall",

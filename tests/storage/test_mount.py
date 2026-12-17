@@ -88,13 +88,13 @@ except PermissionError:
 
 print("\n[3.5] rename：文件/目录移动、只读、根守卫、覆盖、FSLike")
 rn_root = Path(tempfile.mkdtemp(prefix="rn-"))
-rn_tree = rn_root / "home"
+rn_tree = rn_root / "vol"
 (rn_tree / "a" / "b").mkdir(parents=True)
 (rn_tree / "a" / "b" / "deep.txt").write_text("deep")
 (rn_tree / "move.txt").write_text("content")
 (rn_tree / "target.txt").write_text("old")
 rn_io = mountio.LocalDirIO(rn_root)
-rv = Volume("home", str(rn_tree), rn_io, mode="rw")
+rv = Volume("vol", str(rn_tree), rn_io, mode="rw")
 
 # 文件改名（同目录）
 rv.rename("move.txt", "moved.txt")
@@ -116,7 +116,7 @@ rv.rename("target.txt", "target.txt")
 eq("rename 自身幂等", rv.read_text("target.txt"), "deep")
 
 # 只读卷拒绝
-rr = Volume("home-ro", str(rn_tree), rn_io, mode="ro")
+rr = Volume("vol-ro", str(rn_tree), rn_io, mode="ro")
 try:
     rr.rename("target.txt", "x.txt")
     check("只读卷拒绝 rename", False)
@@ -147,34 +147,34 @@ eq("LocalDirIO.rename 直达", rn_io.read_text(str(rn_tree), "final.txt"), "deep
 
 # ---- VFS 层 ----
 vfs_root = Path(tempfile.mkdtemp(prefix="vfsrn-"))
-vhome = vfs_root / "home"
+vvol = vfs_root / "vol"
 vother = vfs_root / "other"
-for d in (vhome, vother):
+for d in (vvol, vother):
     (d / "src").mkdir(parents=True)
-(vhome / "f.txt").write_text("vf")
-(vhome / "src" / "n.txt").write_text("vn")
+(vvol / "f.txt").write_text("vf")
+(vvol / "src" / "n.txt").write_text("vn")
 (vfs_root / "mounts.json").write_text(json.dumps({"mounts": [
-    {"name": "home", "uri": str(vhome), "mode": "rw"},
+    {"name": "vol", "uri": str(vvol), "mode": "rw"},
     {"name": "other", "uri": str(vother), "mode": "rw"},
 ]}))
 vfs_mgr = mount.MountManager(vfs_root, io=mountio.LocalDirIO(vfs_root))
 vv = vfs.VFS(vfs_mgr)
 
-vv.rename("/home/f.txt", "/home/g.txt")
-eq("VFS rename 文件", vv.read_text("/home/g.txt"), "vf")
-vv.rename("/home/src", "/home/moved")
-check("VFS rename 目录", vv.exists("/home/moved/n.txt"))
+vv.rename("/vol/f.txt", "/vol/g.txt")
+eq("VFS rename 文件", vv.read_text("/vol/g.txt"), "vf")
+vv.rename("/vol/src", "/vol/moved")
+check("VFS rename 目录", vv.exists("/vol/moved/n.txt"))
 
 # 跨卷明确拒绝（不静默降级）
 try:
-    vv.rename("/home/g.txt", "/other/g.txt")
+    vv.rename("/vol/g.txt", "/other/g.txt")
     check("VFS 跨卷 rename 拒绝", False, "没抛异常")
 except PermissionError as e:
     check("VFS 跨卷 rename 拒绝", "跨卷" in str(e), str(e))
 
 # 根与目录项守卫
-for bad_src, bad_dst in (("/", "/home/x.txt"), ("/home", "/home/x"),
-                         ("/home/g.txt", "/"), ("/home/g.txt", "/home")):
+for bad_src, bad_dst in (("/", "/vol/x.txt"), ("/vol", "/vol/x"),
+                         ("/vol/g.txt", "/"), ("/vol/g.txt", "/vol")):
     try:
         vv.rename(bad_src, bad_dst)
         check(f"VFS rename 根守卫 {bad_src}->{bad_dst}", False, "没抛异常")
@@ -304,9 +304,9 @@ class RenameStubBridge:
         return dst
 saf2 = mountio.SafBridgeIO(bridge=RenameStubBridge)
 eq("SafBridgeIO.rename 转发 Kotlin",
-   saf2.rename("content://tree/home", "a.txt", "b.txt"), "b.txt")
+   saf2.rename("content://tree/vol", "a.txt", "b.txt"), "b.txt")
 eq("SafBridgeIO.rename 参数透传", RenameStubBridge.calls[-1],
-   ("content://tree/home", "a.txt", "b.txt"))
+   ("content://tree/vol", "a.txt", "b.txt"))
 
 print("\n======== 结果 ========")
 print(f"通过 {len(PASSES)} / {len(PASSES) + len(FAILS)}")
