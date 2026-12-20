@@ -204,7 +204,8 @@ d = json.loads(r.body)
 ids = [e["id"] for e in d["exts"]]
 eq("扩展都扫到了", len(ids), 4)
 eq("首屏带了布局", d["desktop"]["order"], ids)
-check("扩展带 hasIcon/shortcuts 字段", "hasIcon" in d["exts"][0])
+check("扩展带 hasIcon/iconTag/shortcuts 字段",
+      all(k in d["exts"][0] for k in ("hasIcon", "iconTag", "shortcuts")))
 eq("webby 的快捷方式有 3 条",
    len([e for e in d["exts"] if e["id"] == "webby"][0]["shortcuts"]), 3)
 

@@ -85,6 +85,14 @@ class Extension:
 
     def to_dict(self) -> dict:
         m = self.manifest or {}
+        icon_path = self.icon_path
+        icon_tag = ""
+        if icon_path:
+            try:
+                st = icon_path.stat()
+                icon_tag = f"{st.st_mtime_ns:x}-{st.st_size:x}"
+            except OSError:
+                pass
         return {
             "id": self.id,
             "name": m.get("name", self.id),
@@ -103,7 +111,8 @@ class Extension:
             "depsState": getattr(self, "deps_state", None),
             "desktop": m.get("desktop", {}),
             "shortcuts": m.get("shortcuts", []),
-            "hasIcon": bool(self.icon_path),
+            "hasIcon": bool(icon_path),
+            "iconTag": icon_tag,
             "state": self.state,
             "error": self.error,
             "errorDetail": self.error_detail,

@@ -124,7 +124,7 @@ function tile(e){
   return `<button class="tile ${e.enabled ? '' : 'off'}" data-id="${esc(e.id)}">
     <div class="ti" style="background:${rgba(color,.14)};color:${color}">
       <span>${esc(initial)}</span>
-      ${e.hasIcon ? `<i class="pic" style="background-image:url('/api/exts/${esc(e.id)}/icon')"></i>` : ''}
+      ${e.hasIcon ? `<i class="pic" style="background-image:url('/api/exts/${esc(e.id)}/icon?v=${esc(e.iconTag || '')}')"></i>` : ''}
       <i class="dot ${dotCls ? 'on ' + dotCls : ''}"></i>
       <i class="x">×</i>
     </div>
