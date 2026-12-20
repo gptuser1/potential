@@ -166,6 +166,15 @@ eq("mime 正确", found[1], "image/png")
 m2b = {**m2, "icon": "logo.svg"}
 eq("manifest 指定优先", mf.icon_file(d2, m2b)[0].name, "logo.svg")
 
+# 深色变体：约定 -dark 优先，manifest iconDark 可指定，缺失时回退浅色
+(d2 / "logo-dark.svg").write_text("<svg/>", encoding="utf-8")
+eq("深色变体按 -dark 约定找到",
+   mf.icon_file(d2, m2b, dark=True)[0].name, "logo-dark.svg")
+eq("manifest iconDark 优先",
+   mf.icon_file(d2, {**m2b, "iconDark": "icon.png"}, dark=True)[0].name, "icon.png")
+eq("没有深色变体时回退浅色",
+   mf.icon_file(d2, {**m2, "icon": "icon.png"}, dark=True)[0].name, "icon.png")
+
 # 以下用 probe1：它没有任何约定文件，才能看到「拒绝」本身，
 # 而不是被 icon.png 兜底掩盖
 check("越界的 icon 被拒", mf.icon_file(d1, {**m, "icon": "../../../etc/passwd"}) is None)

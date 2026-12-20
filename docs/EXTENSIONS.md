@@ -144,7 +144,8 @@ python3.10 tools/dev_server.py --port 31001 --plugins ./plugins --data ./data
 | `permissions` | 是 | array | 权限字符串数组，可为空 `[]` |
 | `deps` | 否 | array | 运行时库依赖，如 `["matplotlib", "numpy==1.26.2"]`；详见 [2.6](#26-运行时库依赖) |
 | `web` | 否 | string | 界面入口文件，相对扩展根；有它才会显示网页 |
-| `icon` | 否 | string | 图标路径，相对扩展根 |
+| `icon` | 否 | string | 浅色主题下的图标路径，相对扩展根 |
+| `iconDark` | 否 | string | 深色主题下的图标路径；缺省按约定找 `*-dark.*` |
 | `color` | 否 | string | 主题色 `#RRGGBB`，默认 `#4C8DFF` |
 | `description` | 否 | string | 一句话说明，管理页显示 |
 | `shortcuts` | 否 | array | 长按菜单直达项，最多 12 条 |
@@ -162,6 +163,15 @@ python3.10 tools/dev_server.py --port 31001 --plugins ./plugins --data ./data
 6. `web/icon.svg`
 
 支持 png / jpg / jpeg / webp / svg，单文件不超过 512 KB。SVG 会直接交给 WebView 渲染。
+
+图标分浅色/深色两套，桌面按当前主题的 `--bg` 亮度自动选用：浅色主题用上面这份，
+深色主题（含深色主题包）用深色变体。深色变体按以下顺序查找，找不到就回退到浅色图标：
+
+1. `iconDark` 字段指定的路径
+2. 与浅色候选同名的 `<stem>-dark<suffix>`（如 `icon.svg` → `icon-dark.svg`）
+3. `icon-dark.png`、`icon-dark.webp`、`icon-dark.svg`、`web/icon-dark.*`
+
+所以扩展可以只放一个 `icon.svg`，需要适配深色时再加一个 `icon-dark.svg`。
 
 ### 2.3 快捷方式
 

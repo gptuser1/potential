@@ -712,7 +712,8 @@ def _api(method, parts, qs, body, headers) -> Response:
             return _source(ext)
 
         if action == "icon" and method == "GET":
-            found = mf.icon_file(ext.path, ext.manifest or {})
+            scheme = (qs.get("scheme") or ["light"])[0]
+            found = mf.icon_file(ext.path, ext.manifest or {}, dark=scheme == "dark")
             if not found:
                 return error(404, "这个扩展没有图标")
             path, ctype = found

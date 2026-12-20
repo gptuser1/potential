@@ -169,6 +169,7 @@ def parse(ext_dir: Path, require_dir_name: bool = True) -> dict:
         "web": web,
         "theme": theme,
         "icon": _rel(raw.get("icon")),
+        "iconDark": _rel(raw.get("iconDark")),
         "color": color,
         "description": str(raw.get("description") or "").strip(),
         "permissions": list(perms),
@@ -316,11 +317,14 @@ def _desktop(raw) -> dict:
     return out
 
 
-def icon_file(ext_dir: Path, m: dict):
+def icon_file(ext_dir: Path, m: dict, dark: bool = False):
     """找出扩展的图标，返回 (Path, mime)；没有就 None。
 
     manifest 的 icon 优先，其次是几个约定文件名——让「放个 icon.png 就有图标」
     成立，不用为了一个图标去改清单。
+
+    dark=True 时优先找深色变体：manifest 的 iconDark、与亮色候选同名的
+    `<stem>-dark<suffix>`，以及约定的 icon-dark.*；都没有就回退亮色图标。
     """
     cands = []
     if m.get("icon"):
@@ -332,6 +336,24 @@ def icon_file(ext_dir: Path, m: dict):
     except OSError:
         return None
 
+    if dark:
+        dcands = []
+        if m.get("iconDark"):
+            dcands.append(m["iconDark"])
+        for rel in cands:
+            p = Path(rel)
+            dcands.append(str(p.with_name(f"{p.stem}-dark{p.suffix}")))
+        dcands += [
+            "icon-dark.png", "icon-dark.webp", "icon-dark.svg",
+            "web/icon-dark.png", "web/icon-dark.webp", "web/icon-dark.svg",
+        ]
+        found = _icon_find(ext_dir, root, dcands)
+        if found:
+            return found
+    return _icon_find(ext_dir, root, cands)
+
+
+def _icon_find(ext_dir: Path, root: Path, cands):
     for rel in cands:
         try:
             p = (ext_dir / rel).resolve()

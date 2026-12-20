@@ -88,11 +88,16 @@ class Extension:
         icon_path = self.icon_path
         icon_tag = ""
         if icon_path:
-            try:
-                st = icon_path.stat()
-                icon_tag = f"{st.st_mtime_ns:x}-{st.st_size:x}"
-            except OSError:
-                pass
+            parts = []
+            for dark in (False, True):
+                found = mf.icon_file(self.path, self.manifest or {}, dark=dark)
+                if found:
+                    try:
+                        st = found[0].stat()
+                        parts.append(f"{st.st_mtime_ns:x}-{st.st_size:x}")
+                    except OSError:
+                        pass
+            icon_tag = "-".join(dict.fromkeys(parts))
         return {
             "id": self.id,
             "name": m.get("name", self.id),

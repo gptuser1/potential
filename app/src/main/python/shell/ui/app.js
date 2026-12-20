@@ -24,6 +24,25 @@ let DATA = window.__BOOT__ || {exts: [], desktop: {order: [], hidden: []}};
 let EDITING = false;
 let CARDS = [];
 
+/** 当前桌面是深色还是浅色（按实际生效的 --bg 亮度算，主题包自动跟随）。 */
+let ICON_SCHEME = 'dark';
+function schemeOf(color){
+  let r, g, b;
+  let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color || '').trim());
+  if(m){
+    let h = m[1];
+    if(h.length === 3) h = h.split('').map(c => c + c).join('');
+    r = parseInt(h.slice(0, 2), 16);
+    g = parseInt(h.slice(2, 4), 16);
+    b = parseInt(h.slice(4, 6), 16);
+  } else {
+    m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(String(color || '').trim());
+    if(!m) return 'dark';
+    r = +m[1]; g = +m[2]; b = +m[3];
+  }
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > .55 ? 'light' : 'dark';
+}
+
 /** 桌面外观偏好：只改桌面壳，不动扩展自己的页面。 */
 function uiCfg(){ return (DATA.settings || {}).ui || {}; }
 function applyUI(ui){
@@ -54,6 +73,8 @@ function applyUI(ui){
   }
   const effAccent = getComputedStyle(root).getPropertyValue('--accent').trim() || '#4C8DFF';
   root.style.setProperty('--accent-soft', rgba(effAccent, .14));
+  ICON_SCHEME = schemeOf(getComputedStyle(root).getPropertyValue('--bg'));
+  root.setAttribute('data-scheme', ICON_SCHEME);
 }
 applyUI(uiCfg());
 
@@ -124,7 +145,7 @@ function tile(e){
   return `<button class="tile ${e.enabled ? '' : 'off'}" data-id="${esc(e.id)}">
     <div class="ti" style="background:${rgba(color,.14)};color:${color}">
       <span>${esc(initial)}</span>
-      ${e.hasIcon ? `<i class="pic" style="background-image:url('/api/exts/${esc(e.id)}/icon?v=${esc(e.iconTag || '')}')"></i>` : ''}
+      ${e.hasIcon ? `<i class="pic" style="background-image:url('/api/exts/${esc(e.id)}/icon?v=${esc(e.iconTag || '')}&scheme=${ICON_SCHEME}')"></i>` : ''}
       <i class="dot ${dotCls ? 'on ' + dotCls : ''}"></i>
       <i class="x">×</i>
     </div>
