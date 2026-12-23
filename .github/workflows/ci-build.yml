@@ -263,10 +263,13 @@ jobs:
           DESC="$(git describe --tags --always --long --abbrev=8 2>/dev/null || echo nogit)"
           echo "VERSION_NAME=${DESC}-ci.${RUN_NUMBER:-1}" >> "$GITHUB_ENV"
 
+      # 启动器只有标准库依赖，没有 go.sum，关掉模块缓存：
+      # 否则 setup-go 每次都报 "Dependencies file is not found"。
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: desktop/go.mod
+          cache: false
 
       - name: Build launcher
         env:
