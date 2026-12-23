@@ -73,6 +73,7 @@ func main() {
 		dataDir:   dataDir,
 		requested: *port,
 		capsPath:  capsPath,
+		builtin:   filepath.Join(exeDir(), "builtin"),
 		token:     token,
 		version:   *versionFlag,
 	}

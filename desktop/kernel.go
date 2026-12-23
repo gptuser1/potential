@@ -18,6 +18,7 @@ type kernel struct {
 	kernelDir string
 	dataDir   string
 	capsPath  string
+	builtin   string
 	token     string
 	version   string
 	requested int
@@ -43,6 +44,7 @@ func (k *kernel) start() error {
 		"--port", strconv.Itoa(k.requested),
 		"--data", k.dataDir,
 		"--caps", k.capsPath,
+		"--builtin", k.builtin,
 		"--token", k.token,
 		"--version", k.version,
 	}

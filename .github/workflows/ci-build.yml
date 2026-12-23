@@ -292,6 +292,16 @@ jobs:
           mkdir -p dist/runtime
           rsync -a --exclude __pycache__ app/src/main/python/ dist/kernel/
           test -f dist/kernel/launcher.py
+          # 内核级扩展随包携带。桌面没有 APK 的 assets 播种流程，
+          # 由启动器首次运行时复制进 plugins/（规则与 Kotlin 的 seedBuiltins 一致）。
+          rm -rf /tmp/ext-repo dist/builtin
+          git clone --depth 1 https://github.com/gptuser1/potential-extensions.git /tmp/ext-repo
+          mkdir -p dist/builtin
+          for d in /tmp/ext-repo/core-*; do
+            [ -d "$d" ] || continue
+            cp -r "$d" "dist/builtin/$(basename "$d")"
+          done
+          test -d dist/builtin/core-repo
           if [ "$TARGET" = "windows" ]; then
             curl -fL --retry 3 -o dist/runtime/python.zip \
               https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip
@@ -364,9 +374,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${ARCHIVE##*.}" = "zip" ]; then
-            (cd dist && zip -qr "../${ARCHIVE}" "${BINARY}" kernel runtime)
+            (cd dist && zip -qr "../${ARCHIVE}" "${BINARY}" kernel runtime builtin)
           else
-            tar czf "${ARCHIVE}" -C dist "${BINARY}" kernel runtime
+            tar czf "${ARCHIVE}" -C dist "${BINARY}" kernel runtime builtin
           fi
           sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
           ls -lh "${ARCHIVE}"
