@@ -39,8 +39,10 @@ func (k *kernel) start() error {
 	}
 	fmt.Fprintf(logFile, "\n--- %s ---\n", time.Now().Format("2006-01-02 15:04:05"))
 
+	// -E 会忽略所有 PYTHON* 环境变量（含 PYTHONUTF8），所以 UTF-8 必须写成
+	// 命令行开关，否则 Windows 上 stderr 按 cp936 编码，中文全是乱码。
 	args := []string{
-		"-E", "-s", "-B", "launcher.py",
+		"-E", "-s", "-B", "-X", "utf8", "launcher.py",
 		"--port", strconv.Itoa(k.requested),
 		"--data", k.dataDir,
 		"--caps", k.capsPath,
@@ -51,6 +53,8 @@ func (k *kernel) start() error {
 
 	cmd := exec.Command(k.python, args...)
 	cmd.Dir = k.kernelDir
+	// 这三条对内核进程本身不生效（-E 已屏蔽），留给扩展派生的子进程继承，
+	// 让它们也走 UTF-8、不写用户目录、不落字节码。
 	cmd.Env = append(os.Environ(),
 		"PYTHONNOUSERSITE=1",
 		"PYTHONUTF8=1",
