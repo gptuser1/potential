@@ -227,3 +227,138 @@ jobs:
             gh release create "$TAG" "$NAME" "$NAME.sha256" \
               --title "$TAG" --notes "$NOTES" $PRERELEASE
           fi
+
+  # 桌面启动器：自带解释器，不依赖目标机器装没装 Python。
+  # 两个平台都在 ubuntu 上交叉编译，Windows 只差一个 zip 运行时。
+  desktop:
+    name: Build desktop (${{ matrix.target }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux
+            goos: linux
+            binary: potential
+            archive: potential-linux-amd64.tar.gz
+          - target: windows
+            goos: windows
+            binary: potential.exe
+            archive: potential-windows-amd64.zip
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # 与 APK 同一个版本口径，/api/state 里能对得上。
+      - name: Derive version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          DESC="$(git describe --tags --always --long --abbrev=8 2>/dev/null || echo nogit)"
+          echo "VERSION_NAME=${DESC}-ci.${RUN_NUMBER:-1}" >> "$GITHUB_ENV"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+
+      - name: Build launcher
+        env:
+          GOOS: ${{ matrix.goos }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cd desktop
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X main.version=${VERSION_NAME}" \
+            -o "../dist/${{ matrix.binary }}" .
+
+      # 内核与解释器一起进包。Windows 用官方 embeddable zip（首次启动解压），
+      # Linux 用 python-build-standalone 的 install_only 包。
+      - name: Assemble package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/runtime
+          rsync -a --exclude __pycache__ app/src/main/python/ dist/kernel/
+          test -f dist/kernel/launcher.py
+          if [ "$TARGET" = "windows" ]; then
+            curl -fL --retry 3 -o dist/runtime/python.zip \
+              https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip
+          else
+            # install_only 解出来就是 runtime/python/{bin,lib}，不用再挪目录
+            curl -fL --retry 3 \
+              "https://github.com/astral-sh/python-build-standalone/releases/download/20241206/cpython-3.12.8%2B20241206-x86_64-unknown-linux-gnu-install_only.tar.gz" \
+              | tar xz -C dist/runtime
+            test -x dist/runtime/python/bin/python3
+          fi
+
+      # 真的把自带解释器跑起来，而不是只看文件在不在。
+      # 令牌校验也顺带验证：无令牌必须 403，带令牌必须 200。
+      - name: Smoke test
+        if: matrix.target == 'linux'
+        run: |
+          set -euo pipefail
+          ./dist/potential --kernel dist/kernel --data /tmp/pd-ci --port 31099 \
+            > /tmp/launcher.log 2>&1 &
+          PID=$!
+          for _ in $(seq 1 40); do
+            grep -q '地址' /tmp/launcher.log && break
+            sleep 1
+          done
+          cat /tmp/launcher.log
+          TOKEN="$(sed -n 's#.*?t=\([0-9a-f]*\).*#\1#p' /tmp/launcher.log | head -1)"
+          test -n "$TOKEN"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:31099/)" = "403"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:31099/?t=${TOKEN}")" = "200"
+          kill "$PID" || true
+          wait "$PID" 2>/dev/null || true
+
+      - name: Package
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+          BINARY: ${{ matrix.binary }}
+        run: |
+          set -euo pipefail
+          if [ "${ARCHIVE##*.}" = "zip" ]; then
+            (cd dist && zip -qr "../${ARCHIVE}" "${BINARY}" kernel runtime)
+          else
+            tar czf "${ARCHIVE}" -C dist "${BINARY}" kernel runtime
+          fi
+          sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
+          ls -lh "${ARCHIVE}"
+          cat "${ARCHIVE}.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.archive }}
+          path: |
+            ${{ matrix.archive }}
+            ${{ matrix.archive }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      # Release 由上面的 APK 任务创建，这里只追加资产，不改说明。
+      - name: Publish assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="ci-latest"
+          fi
+          gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" --clobber

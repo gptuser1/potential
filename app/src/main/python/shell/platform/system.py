@@ -28,12 +28,20 @@ class SystemHost(Host):
 
     name = "system"
 
-    def __init__(self, root: str = "."):
+    def __init__(self, root: str = ".", caps=None):
         self.root = str(root)
         self.sent = []
         self._gui = _has_gui()
+        # 启动器声明的覆盖：只认能力表里已有的键，值统一成 bool。
+        self._caps = None
+        if isinstance(caps, dict):
+            base = self._default_caps()
+            for key, value in caps.items():
+                if key in base:
+                    base[key] = bool(value)
+            self._caps = base
 
-    def capabilities(self) -> dict:
+    def _default_caps(self) -> dict:
         return {
             "notify": self._gui,
             "cancel_notify": self._gui,
@@ -48,6 +56,9 @@ class SystemHost(Host):
             "mount": True,
             "pkgs": False,
         }
+
+    def capabilities(self) -> dict:
+        return dict(self._caps or self._default_caps())
 
     def notify(self, ext_id: str, title: str, body: str, tag: str = "") -> bool:
         self.sent.append(

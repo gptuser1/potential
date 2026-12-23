@@ -13,7 +13,13 @@ from .system import SystemHost
 _instance = None
 
 
-def init(root: str = ".", log=None, force_system: bool = False) -> Host:
+def init(root: str = ".", log=None, force_system: bool = False,
+         caps=None) -> Host:
+    """caps 是启动器声明的能力覆盖，例如桌面启动器把所有系统集成都关掉。
+
+    能力由数据决定，不由类名决定：同一个 SystemHost 在桌面上没有通知、
+    没有选择器，在服务器上连挂载都没有，区别只在这份 dict 里。
+    """
     global _instance
     if _instance is not None:
         return _instance
@@ -36,7 +42,7 @@ def init(root: str = ".", log=None, force_system: bool = False) -> Host:
             else:
                 print(msg, file=sys.stderr)
 
-    _instance = SystemHost(root)
+    _instance = SystemHost(root, caps=caps)
     return _instance
 
 

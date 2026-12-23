@@ -1,8 +1,10 @@
+import json
 import sys
 import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from shell import (
     backup,
@@ -28,6 +30,16 @@ from shell import (
 _server = None
 _port = 0
 _lock = threading.Lock()
+
+# 桌面启动器每次启动生成的一次性令牌。为空表示不校验（Android 只有 WebView 一个入口，
+# 由壳自己保证边界）。非空时首次带 ?t= 访问会换一个 HttpOnly Cookie，之后的请求凭它。
+_token = ""
+_COOKIE = "potential_token"
+
+
+def set_token(token: str) -> None:
+    global _token
+    _token = str(token or "")
 
 MAX_BODY = 40 * 1024 * 1024
 
@@ -64,6 +76,22 @@ class _Handler(BaseHTTPRequestHandler):
                 return
 
         path, _, query = self.path.partition("?")
+        qs = parse_qs(query)
+        via_query = bool(_token) and (qs.get("t") or [""])[0] == _token
+
+        if not self._authorized(qs):
+            payload = json.dumps(
+                {"ok": False, "error": "无效的访问令牌，请使用启动器打印的地址"},
+                ensure_ascii=False,
+            ).encode("utf-8")
+            self.send_response(403)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.end_headers()
+            if with_body:
+                self.wfile.write(payload)
+            return
 
         try:
             resp = server.dispatch(self.command, path, query, body, self.headers)
@@ -71,6 +99,12 @@ class _Handler(BaseHTTPRequestHandler):
             payload = traceback.format_exc().encode("utf-8")
             resp = server.Response(
                 500, payload, "text/plain; charset=utf-8", server.NO_STORE
+            )
+
+        if via_query:
+            # 地址栏里的 t 只用于第一次访问，之后一律凭 Cookie，避免令牌留在历史记录里。
+            resp.headers["Set-Cookie"] = (
+                f"{_COOKIE}={_token}; Path=/; HttpOnly; SameSite=Strict"
             )
 
         try:
@@ -104,16 +138,30 @@ class _Handler(BaseHTTPRequestHandler):
         # 访问日志一律不写 stderr，扩展自己的日志走 ExtLog
         pass
 
+    def _authorized(self, qs) -> bool:
+        """令牌为空时不校验；否则认 Header、?t= 或首次访问换来的 Cookie。"""
+        if not _token:
+            return True
+        if self.headers.get("X-Token") == _token:
+            return True
+        if (qs.get("t") or [""])[0] == _token:
+            return True
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == _COOKIE and value == _token:
+                return True
+        return False
+
 
 def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
-          tries: int = 10, version_name: str = "") -> int:
-    """初始化内核并绑定 127.0.0.1，端口冲突时在 31000–31009 内顺延。
+          tries: int = 10, version_name: str = "", caps=None) -> int:
+    """初始化内核并绑定 127.0.0.1，端口冲突时在 preferred..preferred+tries 内顺延。
 
-    plugins_dir 与 data_dir 由 Kotlin 侧传入真实路径：
-      plugins_dir = getExternalFilesDir("plugins")
-      data_dir    = filesDir
-    version_name 是 APK 的 versionName（ci-build 注入），是App唯一版本号；
-    真机由 Kotlin 传入，沙箱留空则用 loader 里的默认值。
+    plugins_dir 与 data_dir 由宿主传入真实路径：
+      Android: getExternalFilesDir("plugins") / filesDir
+      桌面启动器: <数据目录>/plugins / <数据目录>
+    version_name 是 App 的 versionName（ci-build 注入），是App唯一版本号；
+    caps 是启动器声明的宿主能力，只对系统宿主生效。
     """
     global _server, _port
 
@@ -137,7 +185,7 @@ def start(plugins_dir: str = "", data_dir: str = "", preferred: int = 31000,
 
         # 能力层的三个全局对象。都在这里初始化，不用各处 lazy get——
         # lazy get 会让「谁先调用谁决定日志去哪」这种偶然性进到运行时。
-        platform.init(data_dir or ".", log=klog, force_system=False)
+        platform.init(data_dir or ".", log=klog, force_system=bool(caps), caps=caps)
         # 挂载卷的后端要等宿主选完（SAF / 本地目录）再注入。
         mount.init(data_dir or ".", io=platform.get().mount_io(), log=klog)
         # 虚拟路径桥：让脚本里 open('/<卷名>/...') 落到 ctx.vfs，而不是真机上

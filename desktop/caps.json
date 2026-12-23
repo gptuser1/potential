@@ -1,0 +1,14 @@
+{
+  "notify": false,
+  "cancel_notify": false,
+  "pick_document": false,
+  "request_mount": false,
+  "share_file": false,
+  "open_external": false,
+  "clipboard": false,
+  "save_download": false,
+  "restart_kernel": false,
+  "clear_web_cache": false,
+  "mount": true,
+  "pkgs": false
+}
