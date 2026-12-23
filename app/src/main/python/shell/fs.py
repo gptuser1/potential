@@ -208,7 +208,9 @@ class FS:
     def rename(self, src, dst) -> str:
         a, b = self._resolve(src), self._resolve(dst)
         b.parent.mkdir(parents=True, exist_ok=True)
-        a.rename(b)
+        # replace 而不是 rename：Windows 上 rename 遇到已存在的目标会抛
+        # FileExistsError，而同名覆盖是这里要的语义（与 POSIX rename 一致）。
+        a.replace(b)
         return str(b)
 
     def copy(self, src, dst) -> str:

@@ -359,8 +359,20 @@ def _rename(src, dst, *args, **kwargs):
 
 
 def _replace(src, dst, *args, **kwargs):
-    """os.replace：与 rename 同路径，底层 rename 已实现目标覆盖语义。"""
-    return _rename(src, dst, *args, **kwargs)
+    """os.replace：两端都虚拟走 vfs.rename；其余交给原生 replace。
+
+    真实路径必须用原生的 replace，不能借用上面的 rename：POSIX 上两者是同
+    一个系统调用，Windows 上却不同——rename 碰到目标已存在直接抛
+    FileExistsError(WinError 183)，replace 的契约才是静默覆盖。内核所有原子
+    写（kv.json、settings.json、mounts.json、desktop.json、state.json…）都
+    是 tmp + os.replace，退化成 rename 会让 Windows 上第二次写入就失败。
+    """
+    a, b = _vfs_split(src), _vfs_split(dst)
+    if a is None and b is None:
+        return _orig["replace"](src, dst, *args, **kwargs)
+    if a is None or b is None:
+        raise OSError(errno.EXDEV, "不能跨真实文件系统与虚拟卷移动", f"{src} -> {dst}")
+    return a[0].rename(a[1], b[1])
 
 
 def _chmod(path, mode, *args, **kwargs):

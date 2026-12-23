@@ -105,6 +105,32 @@ with open(real_file, "w") as f:
 check("跨边界 rename 抛 EXDEV", raises(OSError, os.rename, "/vol/b.txt", real_file))
 check("真实文件未被覆盖", open(real_file, encoding="utf-8").read() == "r")
 
+print("\n[3b] 真实路径的 os.replace 不借用 rename（Windows 回归）")
+# Windows 的 os.rename 拒绝覆盖已存在的目标（WinError 183），os.replace 才
+# 是覆盖语义。把桥里的原生 rename 换成一个「Windows 行为」的桩：若 replace
+# 仍然转调 rename，这里就会当场失败，而内核所有原子写都走这条路。
+real_dir = Path(tmp) / "real"
+real_dir.mkdir()
+r_src = real_dir / "kv.json.tmp"
+r_dst = real_dir / "kv.json"
+r_dst.write_text("old", encoding="utf-8")
+r_src.write_text("new", encoding="utf-8")
+_native_rename = vfsbridge._orig["rename"]
+
+
+def _win_like_rename(a, b, *args, **kwargs):
+    if os.path.exists(b):
+        raise FileExistsError(errno.EEXIST, "File exists", str(a), str(b))
+    return _native_rename(a, b, *args, **kwargs)
+
+
+vfsbridge._orig["rename"] = _win_like_rename
+try:
+    os.replace(r_src, r_dst)
+    check("replace 覆盖已存在的真实文件", r_dst.read_text(encoding="utf-8") == "new")
+finally:
+    vfsbridge._orig["rename"] = _native_rename
+
 print("\n[4] os.chmod / os.utime -> shutil.copy 可用")
 check("chmod 虚拟路径 no-op 不抛", raises(Exception, os.chmod, "/vol/b.txt", 0o600) is False)
 check("utime 虚拟路径 no-op 不抛", raises(Exception, os.utime, "/vol/b.txt", None) is False)

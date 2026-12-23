@@ -362,10 +362,11 @@ class LocalDirIO:
             raise FileNotFoundError(src)
         if a == b:
             return str(b)
-        # os.rename 在目标已存在时：文件覆盖文件、空目录覆盖空目录；
-        # 目录非空会抛 OSError。让底层语义照旧透传，不在这一层做删除。
+        # os.replace 而不是 os.rename：虚拟路径的 rename 契约是「目标存在就
+        # 覆盖」（与 POSIX rename 一致）。Windows 上 os.rename 遇到已存在的
+        # 目标会抛 FileExistsError(183)，replace 才是可移植的那个。
         b.parent.mkdir(parents=True, exist_ok=True)
-        os.rename(a, b)
+        os.replace(a, b)
         return str(b)
 
 
