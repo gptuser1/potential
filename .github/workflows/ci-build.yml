@@ -300,6 +300,39 @@ jobs:
             test -x dist/runtime/python/bin/python3
           fi
 
+      # 内核启动即 import requests（httpclient），APK 里由 Chaquopy 解析；
+      # 桌面这份解释器得自己装，否则 launcher 起来就 ModuleNotFoundError。
+      # pillow 与 APK 的基线一致：扩展可以直接用，不需要运行时再装。
+      - name: Install baseline packages
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = "linux" ]; then
+            dist/runtime/python/bin/python3 -m pip install --no-cache-dir \
+              --disable-pip-version-check --root-user-action=ignore requests pillow
+            dist/runtime/python/bin/python3 -c \
+              "import requests, PIL; print('deps', requests.__version__, PIL.__version__)"
+          else
+            # embeddable 包没有 pip，在 runner 上用交叉平台 wheel 装进去再重打包。
+            WORK=/tmp/winrt
+            rm -rf "$WORK"
+            mkdir -p "$WORK"
+            unzip -q dist/runtime/python.zip -d "$WORK"
+            mkdir -p "$WORK/Lib/site-packages"
+            python3 -m pip install --no-cache-dir --disable-pip-version-check \
+              --root-user-action=ignore \
+              --target "$WORK/Lib/site-packages" \
+              --platform win_amd64 --python-version 3.12 \
+              --implementation cp --abi cp312 --only-binary=:all: \
+              requests pillow
+            PTH="$(ls "$WORK"/python*._pth | head -1)"
+            grep -q 'site-packages' "$PTH" || printf 'Lib\\site-packages\nimport site\n' >> "$PTH"
+            rm -f dist/runtime/python.zip
+            (cd "$WORK" && zip -qr "$GITHUB_WORKSPACE/dist/runtime/python.zip" .)
+            unzip -l dist/runtime/python.zip | grep -q 'Lib/site-packages/requests'
+          fi
+
       # 真的把自带解释器跑起来，而不是只看文件在不在。
       # 令牌校验也顺带验证：无令牌必须 403，带令牌必须 200。
       - name: Smoke test
